@@ -228,6 +228,10 @@ def guard_project_skill(function: Any) -> Any:
             return function(args)
         if not (root / "state" / "manifest.json").exists() and not content_transaction_store(root).exists():
             return function(args)
+        if (function.__name__ == "project_migrate" and getattr(args, "check", False)
+                or function.__name__ == "integrate_status" and not getattr(args, "resume", False)):
+            with project_skill_read_guard(root):
+                return function(args)
         with content_publication_guard(root):
             if function.__name__ != "project_doctor":
                 recover_all_content_transactions(root)

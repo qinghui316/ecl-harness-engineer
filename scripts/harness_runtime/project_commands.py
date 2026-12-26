@@ -19,11 +19,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import runtime_upgrade, worktree_location as location
 from .analysis import load_analysis_bundle
 from .changes import contract_record_path, ecl_integrity_findings, rebuild_change_index
 from .core import HarnessError, MANIFEST_SCHEMA_VERSION, SCHEMA_VERSION, atomic_write_json, atomic_write_text, git, git_baseline_relation, git_value, is_within, read_json, remove_owned_tree, run, safe_relative, stable_hash, utc_now
 from .evolution import copy_non_state_skill
-from .integration import load_integration_record
+from .integration import checkout, describe_checkout, integration_records, load_integration_record
 from .knowledge import LEGACY_KNOWLEDGE_INDEX_FILE, SourceFingerprintSnapshot, convert_legacy_knowledge_index, convert_renderer_knowledge_ownership, knowledge_check_internal, renderer_owned_knowledge_paths
 from .links import copy_runtime, copy_scaffold, ensure_all_project_routes, ensure_runtime_links, remove_directory_link, restore_route_snapshots, route_replacements, same_target, sync_project_route_templates, worktree_route_findings
 from .project import assign_project_identity, ensure_state, initial_manifest, project_context, require_skill, skill_root_for, worktree_roots
@@ -47,6 +48,7 @@ def project_init(args: argparse.Namespace) -> dict[str, Any]:
     try:
         copy_scaffold(skill_root, replacements)
         launchers = copy_runtime(skill_root)
+        baseline = runtime_upgrade.inventory(skill_root, launchers)
         ensure_state(skill_root, context, getattr(args, "canonical_branch", None))
         fingerprint_snapshot = SourceFingerprintSnapshot(context)
         installed = install_analysis_bundle(
@@ -63,6 +65,7 @@ def project_init(args: argparse.Namespace) -> dict[str, Any]:
         links, new_links = ensure_runtime_links(context, args, skill_root)
         created_links.extend(new_links)
         manifest = initial_manifest(context, links, launchers)
+        manifest["runtime_baseline"] = baseline
         manifest["analysis_status"] = profile.get("analysis_status")
         atomic_write_json(skill_root / "state" / "manifest.json", manifest)
         routes, route_snapshots = ensure_all_project_routes(context, skill_root)
@@ -212,17 +215,76 @@ def normalize_portable_state(root: Path, context: dict[str, Any]) -> bool:
         if changed:
             atomic_write_json(path, change)
 
-    for path in sorted((registry_root(root) / "integrations").glob("*.json")):
-        record = read_json(path, {})
-        integration_id = record.get("integration_id") or path.stem
-        record["worktree"] = f"state/integrations/{integration_id}"
-        atomic_write_json(path, record)
+    for record in integration_records(root):
+        normalized = portable_integration(root, record)
+        if normalized != record:
+            atomic_write_json(registry_root(root) / "integrations" / f"{record['integration_id']}.json", normalized)
     return index_rebuild_required
+
+
+def portable_integration(root: Path, record: dict) -> dict:
+    identifier = record["integration_id"]
+    key = f"state/integrations/{identifier}"
+    previous = record.get("worktree")
+    if previous == key or "location" in record or "external_checkout" in record:
+        return record
+    if previous and not (isinstance(previous, str) and Path(previous).is_absolute() and Path(previous) == root / key):
+        raise HarnessError(f"Unknown legacy Integration location for {identifier}. Reconcile before upgrading.")
+    return {**record, "worktree": key}
+
+
+def checkout_diagnostics(context: dict, root: Path, args: argparse.Namespace) -> tuple[dict, list[dict]]:
+    if context["mode"] == "single_lane":
+        return {}, []
+    diagnostics = {}
+    findings = []
+    try:
+        choice = location.select_location(context, root, args, "integration-id")
+        diagnostics["source"] = choice.source
+        diagnostics["overridden_sources"] = list(choice.overridden)
+        diagnostics["example_path"] = str(choice.path)
+    except (HarnessError, OSError) as exc:
+        findings.append({"type": "invalid_integration_location", "detail": str(exc)})
+    active = []
+    for record in integration_records(root):
+        if args.action == "migrate":
+            try:
+                record = portable_integration(root, record)
+            except HarnessError as exc:
+                findings.append({"type": "unsupported_integration", "detail": str(exc)})
+                continue
+        if record.get("status") in location.TERMINAL:
+            continue
+        value = describe_checkout(context, root, record, args)
+        active.append({key: value[key] for key in (
+            "integration_id", "status", "landing_phase", "binding_status", "resolved_worktree",
+            "location_source", "worktree_error",
+        ) if key in value})
+        if "worktree_error" in value:
+            findings.append({"type": "integration_worktree_unverified", **active[-1]})
+    diagnostics["active"] = active
+    return diagnostics, findings
+
+
+def migration_preview(context: dict, root: Path, manifest: dict, args: argparse.Namespace) -> dict:
+    report = runtime_upgrade.preview(root, context, manifest)
+    diagnostic, findings = checkout_diagnostics(context, root, args)
+    owner = read_json(writer_lock_path(root) / "owner.json", {})
+    if owner and owner.get("kind") != "migration":
+        report["blockers"].append("Finish the active shared writer before migration.")
+    report["blockers"].extend(item.get("detail") or item.get("worktree_error") for item in findings)
+    return {**report, "project_id": context["project_id"], "skill_revision": manifest.get("skill_revision"),
+            "worktree_locations": diagnostic, "status": "migration_checked"}
+
 
 @guard_project_skill
 def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
     context = project_context(Path(args.project_root))
     if not context.get("project_id"):
+        if args.accept_runtime_diff:
+            raise HarnessError("Cannot accept a migration diff without an existing project identity.")
+        if args.check:
+            return {"status": "migration_checked", "would_initialize": True}
         init_result = project_init(args)
         return {
             "status": "migration_applied",
@@ -274,6 +336,14 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
     )
     if not portable_upgrade:
         root = require_skill(context, args)
+    report = migration_preview(context, root, existing_manifest, args)
+    if args.check:
+        return report
+    if report["blockers"]:
+        raise HarnessError("Migration blocked: " + " ".join(report["blockers"]))
+    if (report["customizations"] or args.accept_runtime_diff) and args.accept_runtime_diff != report["diff_digest"]:
+        raise HarnessError("Review project migrate --check before H1. Reconcile customizations or explicitly "
+                           "accept the reviewed --accept-runtime-diff SHA256: " + ", ".join(report["customizations"]))
     routes: dict[str, dict[str, str]] = {}
     route_snapshots: dict[Path, bytes | None] = {}
     created_links: list[Path] = []
@@ -307,6 +377,8 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
         launchers = copy_runtime(candidate)
         replacements, _, _ = route_replacements(context)
         sync_project_route_templates(candidate, replacements)
+        runtime_upgrade.sync_integration_templates(candidate)
+        runtime_baseline = runtime_upgrade.inventory(candidate, launchers)
         fingerprint_snapshot = SourceFingerprintSnapshot(context)
         legacy_conversion = convert_legacy_knowledge_index(candidate, context)
         ownership_conversion = convert_renderer_knowledge_ownership(
@@ -324,6 +396,8 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
         )
         if not candidate_check["healthy"]:
             raise HarnessError(f"Migration candidate knowledge validation failed: {candidate_check['findings']}")
+        if runtime_upgrade.preview(root, context, existing_manifest)["diff_digest"] != report["diff_digest"]:
+            raise HarnessError("Runtime changed during migration. Review project migrate --check again.")
         transaction = apply_content_transaction(
             root,
             candidate,
@@ -341,6 +415,7 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
         manifest = read_json(manifest_path, {})
         manifest["skill_revision"] = int(manifest.get("skill_revision", 1)) + 1
         manifest["launchers"] = launchers
+        manifest["runtime_baseline"] = runtime_baseline
         manifest["updated_at"] = utc_now()
         atomic_write_json(manifest_path, manifest)
         commit_content_transaction(transaction)
@@ -501,7 +576,24 @@ def project_doctor_internal(args: argparse.Namespace) -> dict[str, Any]:
     findings = []
     repaired_routes = None
     initialized_paths: list[str] = []
-    if getattr(args, "repair_links", False):
+    rebind = getattr(args, "rebind_integration", None)
+    if rebind:
+        owner = read_json(writer_lock_path(root) / "owner.json", {})
+        if (content_transaction_store(root).exists() and any(content_transaction_store(root).iterdir())
+                or owner and (owner.get("kind") != "integration" or owner.get("owner_id") != rebind)):
+            raise HarnessError("Finish the pending content transaction or shared writer before rebinding.")
+        if context["mode"] == "single_lane":
+            raise HarnessError("Integration requires a Git project.")
+        record = load_integration_record(root, rebind, required=True)
+        if record["status"] in location.TERMINAL:
+            raise HarnessError("Cannot rebind a terminal Integration.")
+        if "location" in record:
+            location.resolve(context, root, record, args, rebind=True)
+        else:
+            checkout(context, root, record, args)
+    locations, errors = checkout_diagnostics(context, root, args)
+    findings.extend(errors)
+    if getattr(args, "repair_links", False) and not errors:
         initialized_paths = ensure_state(root, context, getattr(args, "canonical_branch", None))
         if "state/changes/INDEX.json" in initialized_paths and records(registry_root(root) / "changes"):
             rebuild_change_index(root)
@@ -630,6 +722,7 @@ def project_doctor_internal(args: argparse.Namespace) -> dict[str, Any]:
             "canonical_branch": baseline.get("canonical_branch"),
         },
         "runtime_links": [],
+        "worktree_locations": locations,
         "repaired_routes": repaired_routes,
         "local_state": {
             "initialized": state_ready,

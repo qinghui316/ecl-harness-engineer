@@ -83,6 +83,13 @@ class HarnessCliTests(unittest.TestCase):
         stream = result.stdout if result.stdout.strip() else result.stderr
         return json.loads(stream)
 
+    def accept_fixture_diff(self, project: Path) -> tuple[str, str]:
+        """Authorize only the exact deliberately modified fixture inventory."""
+        report = self.cli(project, "project", "migrate", "--check")
+        self.assertFalse(report["blockers"])
+        self.assertTrue(report["customizations"])
+        return "--accept-runtime-diff", report["diff_digest"]
+
     def cli_args(self, project: Path, *arguments: str):
         return self.cli_module.build_parser().parse_args([
             *arguments, "--project-root", str(project),
@@ -2923,7 +2930,7 @@ class HarnessCliTests(unittest.TestCase):
             "ensure_all_project_routes",
             side_effect=AssertionError("stable Migration must not rewrite business-project routes"),
         ):
-            migrated = self.dispatch(project, "project", "migrate")
+            migrated = self.dispatch(project, "project", "migrate", *self.accept_fixture_diff(project))
 
         self.assertEqual(migrated["routes"], {})
         self.assertTrue(migrated["applied"]["lane_rebound"])
@@ -3983,6 +3990,260 @@ class HarnessCliTests(unittest.TestCase):
         ).read_text(encoding="utf-8"))
         self.assertEqual(record["integration_status"], "not_requested")
 
+    def location_fixture(self, name: str):
+        project = self.create_git_project(name)
+        skill = Path(self.init_project(project, self.write_bundle(project, name))["skill_root"])
+        base = self.commit_routes(project)
+        lane = self.root / (name + "-lane")
+        self.git(project, "worktree", "add", "-b", name + "-lane", str(lane), base)
+        self.run_connector(lane)
+        self.complete_git_change(lane, "location-change", "move.txt")
+        return project, skill
+
+    def test_external_checkout_configuration_binding_and_recovery(self):
+        project, skill = self.location_fixture("external")
+        root = self.root / "自定义 worktrees"
+        root.mkdir()
+        other = self.root / "another"
+        other.mkdir()
+        self.git(project, "config", "--local", "harness.integrationWorktreeRoot", str(root))
+        start = ("integrate", "start", "outside", "location-change")
+        self.cli(project, *start, "--host-worktree-root", str(other), expected=(2,))
+        record = skill / "state/registry/integrations/outside.json"
+        self.assertFalse(record.exists())
+        self.assertFalse(self.git(project, "branch", "--list", "integration/outside"))
+        target = root / "outside" / project.name
+        target.mkdir(parents=True)
+        self.cli(project, *start, expected=(2,))
+        self.assertFalse(record.exists())
+        target.rmdir()
+        result = self.cli(project, *start, "--host-worktree-root", str(root))
+        self.assertEqual(target, Path(result["worktree"]))
+        self.assertEqual(result["location_source"], "git-local")
+        self.git(project, "config", "--local", "harness.integrationWorktreeRoot", str(other))
+        self.run_connector(target)
+        status = ("integrate", "status", "--integration-id", "outside")
+        current = self.cli(target, *status)["integration"]
+        self.assertEqual(Path(current["resolved_worktree"]), target)
+        self.assertNotIn(str(root), str(json.loads(record.read_text(encoding="utf-8"))))
+        self.cli(project, "integrate", "abort", "outside", "--host-worktree-root", str(other), expected=(2,))
+        self.assertTrue(target.is_dir())
+        self.cli(project, "project", "migrate")
+        self.assertEqual(self.git(project, "config", "--local", "harness.integrationWorktreeRoot"), str(other))
+        # Exercise only the installed distribution with no creator import path.
+        output = self.run_process([sys.executable, "-I", str(skill / "scripts/harness_cli.py"),
+                                   *status, "--project-root", str(project)], cwd=project)
+        self.assertEqual(json.loads(output.stdout)["integration"]["binding_status"], "bound")
+        self.cli(project, "integrate", "abort", "outside")
+        self.assertFalse(target.exists())
+        self.assertTrue((skill / "SKILL.md").is_file())
+
+    def test_checkout_move_marker_and_wrong_branch_are_fail_closed(self):
+        project, skill, _, _ = self.prepare_integration("binding")
+        identifier = "binding-integration"
+        old = skill / "state/integrations" / identifier
+        moved = self.root / "moved"
+        self.git(project, "worktree", "move", str(old), str(moved))
+        abort = ("integrate", "abort", identifier)
+        self.cli(project, *abort, expected=(2,))
+        rebind = ("project", "doctor", "--rebind-integration", identifier)
+        self.cli(project, *rebind, expected=(0, 1))
+        admin = Path(self.git(moved, "rev-parse", "--absolute-git-dir"))
+        marker = admin / "ecl-integration.json"
+        original = marker.read_bytes()
+        marker.write_text("{}", encoding="utf-8")
+        self.cli(project, *abort, expected=(2,))
+        self.cli(project, *rebind, expected=(2,))
+        marker.write_bytes(original)
+        self.git(moved, "switch", "-c", "unrelated")
+        self.cli(project, *abort, expected=(2,))
+        self.assertTrue(moved.is_dir())
+        self.git(moved, "switch", "integration/" + identifier)
+        self.cli(project, *abort)
+        self.assertTrue(self.git(project, "branch", "--list", "unrelated"))
+
+    def test_checkout_interrupted_binding_recovery_preserves_foreign_branch(self):
+        project, skill = self.location_fixture("interrupt")
+        start = ("integrate", "start", "interrupt", "location-change")
+        with mock.patch.object(self.runtime_integration.location, "bind_checkout",
+                               side_effect=OSError("interrupted checkout binding")):
+            with self.assertRaises(OSError):
+                self.dispatch(project, *start)
+        path = skill / "state/integrations/interrupt"
+        self.assertTrue(path.is_dir())
+        self.cli(project, "integrate", "abort", "interrupt", expected=(2,))
+        self.assertTrue(path.is_dir())
+        self.cli(project, "project", "doctor", "--rebind-integration", "interrupt", expected=(0, 1))
+        self.cli(project, "integrate", "abort", "interrupt")
+        self.assertFalse(path.exists())
+        self.git(project, "branch", "integration/occupied")
+        self.cli(project, "integrate", "start", "occupied", "location-change", expected=(2,))
+        self.assertTrue(self.git(project, "branch", "--list", "integration/occupied"))
+        self.assertFalse((skill / "state/registry/integrations/occupied.json").exists())
+
+    def test_checkout_binding_loss_and_stale_registration(self):
+        project, skill, _, _ = self.prepare_integration("stale")
+        identifier = "stale-integration"
+        target = skill / "state/integrations" / identifier
+        binding = project / ".git/ecl-harness/integrations" / skill.name.removesuffix("-harness")
+        (binding / f"{identifier}.json").unlink()
+        self.cli(project, "integrate", "abort", identifier, expected=(2,))
+        self.cli(project, "project", "doctor", "--rebind-integration", identifier, expected=(0, 1))
+        displaced = self.root / "manually-moved"
+        target.rename(displaced)
+        try:
+            state = self.cli(project, "integrate", "status", "--integration-id", identifier)["integration"]
+            self.assertEqual(state["binding_status"], "unverified")
+            self.cli(project, "integrate", "abort", identifier, expected=(2,))
+            self.assertTrue(self.git(project, "branch", "--list", "integration/" + identifier))
+            self.assertTrue((displaced / ".git").exists())
+        finally:
+            displaced.rename(target)
+        self.cli(project, "integrate", "abort", identifier)
+
+    def test_checkout_abort_preserves_hidden_and_staged_changes(self):
+        project, skill = self.location_fixture("abort-edits")
+        (project / "move.txt").write_text("canonical competing change", encoding="utf-8")
+        self.git(project, "add", "move.txt")
+        self.git(project, "commit", "-m", "conflicting edit")
+        start = self.cli(project, "integrate", "start", "staged", "location-change")
+        self.assertEqual(start["status"], "conflict")
+        target = Path(start["worktree"])
+        local = target / "README.md"
+        original = local.read_bytes()
+        local.write_text("preserve this edit", encoding="utf-8")
+        self.git(target, "add", "README.md")
+        abort = ("integrate", "abort", "staged")
+        self.cli(project, *abort, expected=(2,))
+        self.assertEqual(local.read_text(encoding="utf-8"), "preserve this edit")
+        local.write_bytes(original)
+        self.git(target, "add", "README.md")
+        self.git(target, "update-index", "--assume-unchanged", "README.md")
+        local.write_text("preserve hidden edits", encoding="utf-8")
+        self.cli(project, *abort, expected=(2,))
+        self.assertEqual(local.read_text(encoding="utf-8"), "preserve hidden edits")
+        local.write_bytes(original)
+        self.git(target, "update-index", "--no-assume-unchanged", "README.md")
+        self.cli(project, *abort)
+        self.assertFalse(target.exists())
+        self.assertTrue((skill / "SKILL.md").exists())
+
+    def test_checkout_conflict_resume_external_and_i2(self):
+        project, skill = self.location_fixture("resolve-conflict")
+        (project / "move.txt").write_text("canonical\n", encoding="utf-8")
+        self.git(project, "add", "move.txt")
+        self.git(project, "commit", "-m", "advance canonical")
+        target = self.root / "集成 candidate"
+        start = self.cli(project, "integrate", "start", "resolve", "location-change",
+                         "--host-worktree-path", str(target))
+        self.assertEqual(start["status"], "conflict")
+        (target / "move.txt").write_text("resolved\n", encoding="utf-8")
+        self.git(target, "add", "move.txt")
+        self.git(target, "-c", "core.editor=true", "cherry-pick", "--continue")
+        resumed = self.cli(target, "integrate", "status", "--integration-id", "resolve", "--resume")
+        candidate = resumed["integration"]["candidate_commit"]
+        self.assertEqual(candidate, self.git(target, "rev-parse", "HEAD"))
+        complete = ("integrate", "complete", "resolve", "--confirm-i2", "--validation-passed",
+                    "--review-report", str(self.write_integration_review(skill, "resolve", candidate)))
+        self.cli(project, *complete, "--validation", str(target), expected=(2,))
+        self.assertNotEqual(candidate, self.git(project, "rev-parse", "HEAD"))
+        self.cli(project, *complete, "--validation", "aggregate pass")
+        self.assertEqual(candidate, self.git(project, "rev-parse", "HEAD"))
+        self.assertFalse(target.exists())
+
+    def test_checkout_abort_intent_and_removed_worktree_crash(self):
+        project, skill, _, _ = self.prepare_integration("abort-intent")
+        identifier = "abort-intent-integration"
+        path = skill / "state/integrations" / identifier
+        protected = path / "user-notes"
+        protected.write_text("keep", encoding="utf-8")
+        abort = ("integrate", "abort", identifier)
+        self.cli(project, *abort, expected=(2,))
+        self.assertEqual(protected.read_text(encoding="utf-8"), "keep")
+        protected.unlink()
+        before = self.git(project, "rev-parse", "HEAD")
+        report = self.write_integration_review(skill, identifier, self.git(path, "rev-parse", "HEAD"))
+        self.cli(project, "integrate", "complete", identifier, "--confirm-i2", "--validation", "pass",
+                 "--validation-passed", "--review-report", str(report), expected=(2,))
+        self.assertEqual(before, self.git(project, "rev-parse", "HEAD"))
+        original = self.runtime_integration.git
+
+        def crash_after_remove(repo, *args, **kwargs):
+            result = original(repo, *args, **kwargs)
+            if args[:2] == ("worktree", "remove") and result.returncode == 0:
+                raise SystemExit("crash after removal")
+            return result
+
+        with mock.patch.object(self.runtime_integration, "git", side_effect=crash_after_remove):
+            with self.assertRaises(SystemExit):
+                self.dispatch(project, *abort)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.cli(project, *abort)["status"], "aborted")
+        self.assertFalse(self.git(project, "branch", "--list", "integration/" + identifier))
+
+    def test_checkout_legacy_external_and_internal_migration(self):
+        project, skill = self.location_fixture("legacy-checkout")
+        for identifier in ("inside", "outside"):
+            args = ["--worktree-root", str(self.root)] if identifier == "outside" else []
+            item = self.cli(project, "integrate", "start", identifier, "location-change", *args)
+            path = Path(item["worktree"])
+            admin = Path(self.git(path, "rev-parse", "--absolute-git-dir"))
+            marker = admin / "ecl-integration.json"
+            marker.unlink()
+            binding = project / ".git/ecl-harness/integrations" / skill.name.removesuffix("-harness")
+            (binding / f"{identifier}.json").unlink()
+            source = skill / f"state/registry/integrations/{identifier}.json"
+            legacy = json.loads(source.read_text(encoding="utf-8"))
+            legacy.pop("location")
+            if args:
+                legacy["external_checkout"] = hashlib.sha256(os.path.normcase(str(path)).encode()).hexdigest()
+            else:
+                legacy["worktree"] = str(path)
+            source.write_text(json.dumps(legacy), encoding="utf-8")
+        self.cli(project, "project", "migrate")
+        for identifier in ("inside", "outside"):
+            self.cli(project, "integrate", "abort", identifier)
+            self.assertTrue((skill / "SKILL.md").is_file())
+
+    def test_migration_check_protects_custom_runtime_and_workflow(self):
+        project = self.root / "customized"
+        project.mkdir()
+        skill = Path(self.init_project(project)["skill_root"])
+        runtime = skill / "scripts/harness_runtime/integration.py"
+        workflow = skill / "references/workflows/integrate.md"
+        with workflow.open("a", encoding="utf-8") as stream:
+            stream.write("\nPreserve this project instruction.\n")
+        with runtime.open("a", encoding="utf-8") as stream:
+            stream.write("\nLOCAL_OVERRIDE = 1\n")
+        before = self.tree_hashes(skill)
+        check = self.cli(project, "project", "migrate", "--check")
+        self.assertIn("scripts/harness_runtime/integration.py", check["customizations"])
+        self.cli(project, "project", "migrate", expected=(2,))
+        self.assertEqual(before, self.tree_hashes(skill))
+        with runtime.open("a", encoding="utf-8") as stream:
+            stream.write("\nLOCAL_OVERRIDE = 2\n")
+        self.cli(project, "project", "migrate", "--accept-runtime-diff", check["diff_digest"], expected=(2,))
+        self.cli(project, "project", "migrate", *self.accept_fixture_diff(project))
+        self.assertIn("Preserve this project instruction.", workflow.read_text(encoding="utf-8"))
+        self.assertNotIn("LOCAL_OVERRIDE", runtime.read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("ECL_TEST_CROSS_DRIVE_ROOT"),
+                         "requires a dedicated external Windows test root on a second drive")
+    def test_checkout_real_windows_cross_drive(self):
+        root = Path(os.environ["ECL_TEST_CROSS_DRIVE_ROOT"])
+        project, skill = self.location_fixture("cross-drive")
+        self.assertNotEqual(root.drive.lower(), project.drive.lower())
+        identifier = "ecl-test-" + os.urandom(8).hex()
+        result = self.cli(project, "integrate", "start", identifier, "location-change",
+                          "--host-worktree-root", str(root))
+        target = Path(result["worktree"])
+        self.assertEqual(target, root / identifier / project.name)
+        self.run_connector(target)
+        self.cli(project, "integrate", "abort", identifier)
+        self.assertTrue((skill / "SKILL.md").exists())
+        self.assertFalse(target.exists())
+        target.parent.rmdir()
+
     def test_integration_late_binds_completion_commit_without_rewriting_change(self) -> None:
         project = self.create_git_project("late-bound-integration")
         initialized = self.init_project(project, self.write_bundle(project, "late-bound-integration"))
@@ -4886,7 +5147,7 @@ class HarnessCliTests(unittest.TestCase):
             side_effect=fail_first_commit_cleanup,
         ):
             with self.assertRaises(OSError):
-                self.dispatch(project, "project", "migrate")
+                self.dispatch(project, "project", "migrate", *self.accept_fixture_diff(project))
 
         self.assertNotIn("STALE_COMMIT_CLEANUP_FIXTURE", runtime_file.read_text(encoding="utf-8"))
         self.assertEqual(
@@ -4929,7 +5190,7 @@ class HarnessCliTests(unittest.TestCase):
             side_effect=fail_before_committing_journal,
         ):
             with self.assertRaises(OSError):
-                self.dispatch(project, "project", "migrate")
+                self.dispatch(project, "project", "migrate", *self.accept_fixture_diff(project))
 
         self.assertIn("STALE_COMMIT_JOURNAL_FIXTURE", runtime_file.read_text(encoding="utf-8"))
         self.assertEqual(manifest_path.read_bytes(), manifest_before)
@@ -5002,7 +5263,7 @@ class HarnessCliTests(unittest.TestCase):
         with runtime_file.open("a", encoding="utf-8") as handle:
             handle.write("\nSTALE_WINDOWS_RUNTIME = True\n")
         with self.hold_directory_without_delete_share(skill_root / "references"):
-            migrated = self.cli(project, "project", "migrate")
+            migrated = self.cli(project, "project", "migrate", *self.accept_fixture_diff(project))
         self.assertEqual(migrated["status"], "migration_applied")
         self.assertNotIn("STALE_WINDOWS_RUNTIME", runtime_file.read_text(encoding="utf-8"))
 
@@ -5034,7 +5295,7 @@ class HarnessCliTests(unittest.TestCase):
             "transaction_move",
             side_effect=AssertionError("new Migration must not move the Harness root"),
         ):
-            migrated = self.dispatch(project, "project", "migrate")
+            migrated = self.dispatch(project, "project", "migrate", *self.accept_fixture_diff(project))
         self.assertEqual(migrated["status"], "migration_applied")
 
         evolution_project, evolution_root, _ = self.prepare_evolution("portable-file-set-evolution")
@@ -5077,7 +5338,7 @@ class HarnessCliTests(unittest.TestCase):
                 failed_once = True
                 raise OSError("injected file-set failure")
 
-        arguments = ("project", "migrate")
+        arguments = ("project", "migrate", *self.accept_fixture_diff(project))
         with mock.patch.object(self.runtime_transactions, "apply_file_set_operation", side_effect=fail_after_first_file):
             with self.assertRaises(self.cli_module.HarnessError):
                 self.dispatch(project, *arguments)
@@ -5115,7 +5376,7 @@ class HarnessCliTests(unittest.TestCase):
         )
         for relative in forbidden:
             self.assertFalse((project / relative).exists(), relative)
-        migrated = self.cli(project, "project", "migrate")
+        migrated = self.cli(project, "project", "migrate", *self.accept_fixture_diff(project))
         self.assertEqual(migrated["status"], "migration_applied")
         for relative in forbidden:
             self.assertFalse((project / relative).exists(), relative)
@@ -7139,7 +7400,7 @@ class HarnessCliTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        self.cli(project, "project", "migrate")
+        self.cli(project, "project", "migrate", *self.accept_fixture_diff(project))
 
         for name in ("analysis-contract.md", "runtime-modules.md", "git-collaboration.md"):
             self.assertEqual(

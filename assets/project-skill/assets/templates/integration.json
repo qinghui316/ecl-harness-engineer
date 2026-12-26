@@ -8,7 +8,14 @@
   "change_commit_ranges": {},
   "applied_commits": [],
   "remaining_commits": [],
-  "worktree": null,
+  "worktree": "state/integrations/{{INTEGRATION_ID}}",
+  "branch": "integration/{{INTEGRATION_ID}}",
+  "location": {
+    "version": 1,
+    "kind": "{{LOCATION_KIND}}",
+    "binding_id": "{{BINDING_ID}}"
+  },
+  "landing_phase": "not_started",
   "conflicts": [],
   "integrator_edits": [],
   "validation": [],

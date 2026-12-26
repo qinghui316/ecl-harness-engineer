@@ -24,6 +24,13 @@ from harness_runtime.integration import integrate_abort, integrate_complete, int
 from harness_runtime.evolution import evolve_check, evolve_mark_complete, evolve_stage, evolve_status
 from harness_runtime.knowledge import knowledge_check, knowledge_scan
 
+class HostConstraint(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"Specify {option_string} only once.")
+        setattr(namespace, self.dest, values)
+
+
 def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--project-root", default=".")
 
@@ -48,7 +55,13 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--allow-executable-artifacts", action="store_true")
         if action == "doctor":
             command.add_argument("--stale-after-hours", type=int, default=168)
-            command.add_argument("--repair-links", action="store_true")
+            repair = command.add_mutually_exclusive_group()
+            repair.add_argument("--repair-links", action="store_true")
+            repair.add_argument("--rebind-integration", metavar="ID")
+        if action == "migrate":
+            migration = command.add_mutually_exclusive_group()
+            migration.add_argument("--check", action="store_true")
+            migration.add_argument("--accept-runtime-diff", metavar="SHA256")
 
     change = domains.add_parser("change")
     change_actions = change.add_subparsers(dest="action", required=True)
@@ -117,6 +130,17 @@ def build_parser() -> argparse.ArgumentParser:
     abort = integrate_actions.add_parser("abort")
     add_common(abort)
     abort.add_argument("integration_id")
+
+    for command in (start, integration_status, complete, abort, project_actions.choices["doctor"],
+                    project_actions.choices.get("migrate")):
+        if command is None:
+            continue
+        command.add_argument("--host-worktree-root", action=HostConstraint)
+        command.add_argument("--host-worktree-path", action=HostConstraint)
+        if command is start or command is project_actions.choices["doctor"]:
+            location = command.add_mutually_exclusive_group()
+            location.add_argument("--worktree-root")
+            location.add_argument("--worktree-path")
 
     evolve = domains.add_parser("evolve")
     evolve_actions = evolve.add_subparsers(dest="action", required=True)

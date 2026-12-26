@@ -14,6 +14,27 @@ landing and lock release, the same task synchronizes only affected current Markd
 
 ## Deterministic Commands
 
+<!-- ECL-WORKTREE-LOCATION:BEGIN -->
+- Obtain mandatory location constraints from the host's explicit instructions or public interface.
+  Pass `--host-worktree-root <absolute-directory>` or `--host-worktree-path <exact-target>` to the
+  launcher. Keep supplying applicable constraints during recovery. Do not infer private settings.
+  Use the host's attachment command on the returned checkout when required.
+- For new Integrations choose `--worktree-path` or `--worktree-root`, then the single repository
+  Git local value `harness.integrationWorktreeRoot` (without includes), then
+  `ECL_INTEGRATION_WORKTREE_ROOT`. A root selects
+  `<root>/<integration-id>/<primary-repository-name>`. Without any inputs the location is
+  `state/integrations/<integration-id>` inside the physical Harness. Use an existing physical
+  external root and a free target. Resolve host conflicts before creation.
+- Use `integrate status --integration-id <id>` and inspect `binding_status` and `resolved_worktree`.
+  The record's `worktree` is a logical key. Preferences affect new checkouts only. A moved checkout
+  requires inspection of Git registration and explicit `project doctor --rebind-integration <id>`
+  with matching ownership. Correct stale Git registration before retrying. Never adopt an unknown
+  directory, force cleanup, or prune other worktrees. Use relative paths in review evidence.
+- Before landing or aborting, inspect untracked and ignored files. Preserve user data and remove
+  only authorized generated artifacts. Retry the same operation after resolving cleanup diagnostics.
+  Resume a landed candidate with `integrate complete --confirm-i2`; never abort after landing.
+<!-- ECL-WORKTREE-LOCATION:END -->
+
 - Run `integrate start`, supplying `--completion-commit <change-id>=<sha>` for each selected Change
   that did not record an optional boundary at close.
 - Use `integrate status --resume` after resolving a recorded cherry-pick conflict.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import worktree_location as location
 from .changes import (
     change_evidence_complete,
     change_record_path,
@@ -37,7 +39,7 @@ from .links import detach_worktree_links
 from .project import project_context, require_skill
 from .registry import bound_records, lane_id, registry_root
 from .reviews import validate_integration_review
-from .transactions import acquire_writer, guard_project_skill, release_writer, writer_lock_path
+from .transactions import durable_atomic_write_json, acquire_writer, guard_project_skill, release_writer, writer_lock_path
 
 def integration_record_path(skill_root: Path, integration_id: str) -> Path:
     identifier = canonical_id(integration_id, "Integration id")
@@ -327,38 +329,146 @@ def parse_completion_commit_overrides(values: list[str], change_ids: set[str]) -
         overrides[identifier] = commit.strip()
     return overrides
 
-def validated_integration_worktree(skill_root: Path, record: dict[str, Any]) -> Path:
-    allowed_root = (skill_root / "state" / "integrations").resolve()
-    relative = safe_relative(str(record.get("worktree", "")), "Integration worktree")
-    worktree = (skill_root / relative).resolve()
-    if not is_within(worktree, allowed_root):
-        raise HarnessError("Integration Record points outside the managed Integration root.")
-    integration_id = canonical_id(record.get("integration_id", ""), "Integration id")
-    if record.get("integration_id") != integration_id:
-        raise HarnessError("Integration Record contains a non-canonical id.")
-    expected_branch = f"integration/{integration_id}"
-    if record.get("branch") != expected_branch:
-        raise HarnessError("Integration Record branch does not match its id.")
-    return worktree
+def portable_error(error: Exception) -> str:
+    detail = str(error)
+    if any(char in detail for char in "/\\\r\n"):
+        return f"{type(error).__name__} during Integration. Inspect local diagnostics with project doctor."
+    return detail
 
-def remove_integration_worktree(
-    context: dict[str, Any],
-    skill_root: Path,
-    worktree: Path,
-) -> dict[str, dict[str, str]]:
-    detached = detach_worktree_links(worktree, skill_root)
-    junctions = tree_junctions(worktree)
-    if junctions:
-        relative = [path.relative_to(worktree).as_posix() for path in junctions]
-        raise HarnessError(
-            "Integration worktree still contains directory junctions after Harness detach: "
-            + ", ".join(relative)
-        )
-    result = git(context["project_root"], "worktree", "remove", str(worktree), check=False)
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()
-        raise HarnessError(f"Git could not remove the Integration worktree: {detail}")
-    return detached
+
+def require_portable_evidence(value: Any) -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            require_portable_evidence(key)
+            require_portable_evidence(item)
+    elif isinstance(value, list):
+        for item in value:
+            require_portable_evidence(item)
+    elif isinstance(value, str) and re.search(r"""(?i)(?:^|[\s="'(])(?:[a-z]:[\\/]|/[^/\s]|\\\\)""", value):
+        raise HarnessError("Use portable relative paths in Integration validation and review evidence.")
+
+
+def checkout(context: dict, skill: Path, record: dict, args: argparse.Namespace) -> Path:
+    selected = location.resolve(context, skill, record, args)
+    if "location" not in record:
+        # Make migration retryable across marker, binding and Registry writes.
+        record["location"] = location.new_location(selected.internal)
+        record["location"]["binding_id"] = json_content_digest([
+            context["project_id"], record["integration_id"], record.get("created_at"),
+            record["canonical_base"], record.get("external_checkout"),
+        ])[:32]
+        location.bind_checkout(context, skill, record, selected, legacy=True)
+        atomic_write_json(integration_record_path(skill, record["integration_id"]), record)
+    intent = location.read_binding(context, record).get("action")
+    if intent and intent != args.action:
+        raise HarnessError(f"Resume interrupted Integration {intent} before any other operation.")
+    return selected.path
+
+
+def describe_checkout(context: dict, skill: Path, record: dict, args: argparse.Namespace) -> dict:
+    if record.get("status") in location.TERMINAL:
+        return {**record, "binding_status": "terminal"}
+    try:
+        selected = location.resolve(context, skill, record, args)
+        state = location.read_binding(context, record)["stage"] if "location" in record else "legacy"
+        return {**record, "resolved_worktree": str(selected.path),
+                "location_source": selected.source, "binding_status": state}
+    except (HarnessError, OSError) as exc:
+        return {**record, "binding_status": "unverified", "worktree_error": str(exc)}
+
+
+def check_visible_index(worktree: Path) -> None:
+    # Both status and worktree remove can overlook edits hidden by these index flags.
+    for entry in git(worktree, "ls-files", "-v", "-z").stdout.split("\0"):
+        if entry and (entry[0].islower() or entry[0] == "S"):
+            if entry[0].islower() or os.path.lexists(worktree / entry[2:]):
+                raise HarnessError("Inspect assume-unchanged or skip-worktree files before Integration cleanup.")
+
+
+def conflict_snapshot(worktree: Path) -> str | None:
+    """Bind automatic cherry-pick cancellation to the untouched conflict, including the index."""
+    staged = git(worktree, "ls-files", "--stage", "-z").stdout
+    changed = git(worktree, "diff", "--no-ext-diff", "--name-only", "-z").stdout
+    digest = hashlib.sha256(staged.encode("utf-8"))
+    for name in sorted(set(changed.split("\0")) - {""}):
+        if "\ufffd" in name or "\n" in name or "\\" in name:
+            return None
+        path = worktree / safe_relative(name, "Conflict file")
+        if path.is_symlink() or not path.is_file() or not is_within(path, worktree):
+            return None
+        digest.update(name.encode("utf-8") + b"\0")
+        with path.open("rb") as stream:
+            content = hashlib.sha256()
+            for block in iter(lambda: stream.read(65536), b""):
+                content.update(block)
+            digest.update(content.digest())
+    return digest.hexdigest()
+
+
+def remove_integration_worktree(context: dict, skill: Path, record: dict, args: argparse.Namespace,
+                                *, abort: bool) -> None:
+    path = checkout(context, skill, record, args)
+    file = location.binding_file(context, record["integration_id"])
+    binding = location.read_binding(context, record)
+    action = "abort" if abort else "complete"
+    if binding.get("action", action) != action:
+        raise HarnessError("An interrupted cleanup must resume its original operation.")
+    branch = record["branch"]
+    if os.path.lexists(path):
+        head = git_value(path, "rev-parse", "HEAD")
+        expected = location.cleanup_head(record, action)
+        check_visible_index(path)
+        if abort and record.get("status") == "conflict":
+            conflict = record["conflicts"][-1]
+            pending = git_value(path, "rev-parse", "--verify", "CHERRY_PICK_HEAD")
+            if pending:
+                if head != expected or pending != conflict["commit"]:
+                    raise HarnessError("Unexpected Git conflict operation. Refusing to abort.")
+                if not conflict.get("snapshot") or conflict_snapshot(path) != conflict["snapshot"]:
+                    raise HarnessError("Conflict files or index changed. Preserve local edits and finish "
+                                       "or cancel the cherry-pick explicitly before retrying.")
+                git(path, "cherry-pick", "--abort")
+        if head != expected:
+            raise HarnessError("Integration branch has unexpected commits. Preserve and inspect them before cleanup.")
+        if binding.get("cleanup_head", head) != head:
+            raise HarnessError("Cleanup target changed since the previous attempt.")
+        binding.update(stage="detaching", cleanup_head=head, action=action)
+        durable_atomic_write_json(file, binding)
+        location.resolve(context, skill, record, args)
+        detach_worktree_links(path, skill)
+        junctions = tree_junctions(path)
+        if junctions:
+            relative = [item.relative_to(path).as_posix() for item in junctions]
+            raise HarnessError("Integration worktree still contains directory junctions: " + ", ".join(relative))
+        if git(path, "status", "--porcelain", "--ignored", "-uall").stdout:
+            raise HarnessError("Integration contains changes or ignored files. Inspect them before retrying cleanup.")
+        location.resolve(context, skill, record, args)
+        if location.branch_tip(context, branch) != head:
+            raise HarnessError("Integration branch changed before worktree removal.")
+        binding["stage"] = "removing"
+        durable_atomic_write_json(file, binding)
+        result = git(context["project_root"], "worktree", "remove", str(path), check=False)
+        if result.returncode:
+            raise HarnessError(f"Git could not remove the Integration worktree: {(result.stderr or result.stdout).strip()}")
+    location.resolve(context, skill, record, args)
+    if os.path.lexists(path):
+        raise HarnessError("Worktree still exists after removal.")
+    if binding["stage"] == "removing":
+        binding["stage"] = "removed"
+        durable_atomic_write_json(file, binding)
+    tip = location.branch_tip(context, branch)
+    if tip is not None:
+        if (binding["stage"] != "removed" or tip != binding["cleanup_head"]
+                or location.registration(context, record, path) is not None):
+            raise HarnessError("Refusing to delete a replaced or checked-out Integration branch.")
+        # Delete only our exact, unregistered ref. Never follow a symbolic ref.
+        git(context["project_root"], "update-ref", "--no-deref", "-d", "refs/heads/" + branch, tip)
+    if location.branch_tip(context, branch) is not None:
+        raise HarnessError("Integration branch cleanup is incomplete.")
+    require_skill(context, args)
+    binding["stage"] = "cleaned"
+    durable_atomic_write_json(file, binding)
+
 
 @guard_project_skill
 def integrate_start(args: argparse.Namespace) -> dict[str, Any]:
@@ -414,15 +524,15 @@ def integrate_start(args: argparse.Namespace) -> dict[str, Any]:
     selected, dependency_declarations, evidence_dependencies, dependency_binding_digest = (
         resolve_change_dependencies(skill_root, selected)
     )
-    baseline = refresh_baseline_from_canonical(skill_root, context)
-    base_commit = baseline.get("canonical_commit") or context["head"]
     ranges = {item["change_id"]: exact_change_commits(context["project_root"], item) for item in selected}
     flattened = [commit for item in selected for commit in ranges[item["change_id"]]]
     if len(flattened) != len(set(flattened)):
         raise HarnessError("Selected Change commit ranges overlap; split or rebase them before Integration.")
-    temp_root = skill_root / "state" / "integrations"
-    temp_root.mkdir(parents=True, exist_ok=True)
-    worktree = temp_root / integration_id
+    selected_location = location.select_location(context, skill_root, args, integration_id)
+    worktree = selected_location.path
+    location.check_vacant(context, worktree, integration_id)
+    baseline = refresh_baseline_from_canonical(skill_root, context)
+    base_commit = baseline.get("canonical_commit") or context["head"]
     branch = f"integration/{integration_id}"
     record = {
         "schema_version": SCHEMA_VERSION,
@@ -438,7 +548,8 @@ def integrate_start(args: argparse.Namespace) -> dict[str, Any]:
         "dependency_binding_digest": dependency_binding_digest,
         "applied_commits": [],
         "remaining_commits": flattened,
-        "worktree": worktree.relative_to(skill_root).as_posix(),
+        "worktree": f"state/integrations/{integration_id}",
+        "location": location.new_location(selected_location.internal),
         "branch": branch,
         "integrator_id": lane_id(context),
         "conflicts": [],
@@ -456,10 +567,13 @@ def integrate_start(args: argparse.Namespace) -> dict[str, Any]:
     }
     atomic_create_json(record_path, record)
     try:
+        location.reserve(context, record, selected_location)
         git(context["project_root"], "worktree", "add", "-b", branch, str(worktree), str(base_commit))
+        location.bind_checkout(context, skill_root, record, selected_location)
+        location.resolve(context, skill_root, record, args)
     except Exception as exc:
         record["status"] = "preparing_failed"
-        record["last_error"] = str(exc)
+        record["last_error"] = portable_error(exc)
         record["updated_at"] = utc_now()
         atomic_write_json(record_path, record)
         raise
@@ -472,11 +586,14 @@ def integrate_start(args: argparse.Namespace) -> dict[str, Any]:
                     record["conflicts"].append({
                         "change_id": item["change_id"], "commit": commit,
                         "head_before_conflict": git_value(worktree, "rev-parse", "HEAD"),
-                        "detail": (result.stderr or result.stdout).strip(),
+                        "snapshot": conflict_snapshot(worktree),
+                        "detail": "Cherry-pick failed. Inspect the registered Integration worktree.",
                     })
                     break
                 record["applied_commits"].append(commit)
                 record["remaining_commits"].remove(commit)
+                record["applied_head"] = git_value(worktree, "rev-parse", "HEAD")
+                atomic_write_json(record_path, record)
             if record["status"] == "conflict":
                 break
         if record["status"] != "conflict":
@@ -485,12 +602,14 @@ def integrate_start(args: argparse.Namespace) -> dict[str, Any]:
     finally:
         record["updated_at"] = utc_now()
         atomic_write_json(record_path, record)
-    return {**record, "worktree": str(worktree)}
+    return {**record, "worktree": str(worktree), "resolved_worktree": str(worktree),
+            "location_source": selected_location.source, "binding_status": "bound",
+            "overridden_sources": list(selected_location.overridden)}
 
-def resume_integration(skill_root: Path, record: dict[str, Any]) -> dict[str, Any]:
+def resume_integration(context: dict, skill_root: Path, record: dict, args: argparse.Namespace) -> dict[str, Any]:
     if record.get("status") != "conflict":
         raise HarnessError("Only a conflict Integration can be resumed.")
-    worktree = validated_integration_worktree(skill_root, record)
+    worktree = checkout(context, skill_root, record, args)
     if not worktree.exists():
         raise HarnessError("Integration worktree is missing.")
     unresolved = git(worktree, "diff", "--name-only", "--diff-filter=U", check=False).stdout.strip()
@@ -516,7 +635,8 @@ def resume_integration(skill_root: Path, record: dict[str, Any]) -> dict[str, An
             record["conflicts"].append({
                 "change_id": None, "commit": commit,
                 "head_before_conflict": git_value(worktree, "rev-parse", "HEAD"),
-                "detail": (result.stderr or result.stdout).strip(),
+                "snapshot": conflict_snapshot(worktree),
+                "detail": "Cherry-pick failed. Inspect the registered Integration worktree.",
             })
             break
         record["remaining_commits"].pop(0)
@@ -526,7 +646,8 @@ def resume_integration(skill_root: Path, record: dict[str, Any]) -> dict[str, An
         record["candidate_commit"] = git_value(worktree, "rev-parse", "HEAD")
     record["updated_at"] = utc_now()
     atomic_write_json(integration_record_path(skill_root, record["integration_id"]), record)
-    return {**record, "worktree": str(worktree)}
+    return {**record, "worktree": str(worktree), "resolved_worktree": str(worktree),
+            "location_source": location.read_binding(context, record)["source"], "binding_status": "bound"}
 
 @guard_project_skill
 def integrate_status(args: argparse.Namespace) -> dict[str, Any]:
@@ -536,11 +657,14 @@ def integrate_status(args: argparse.Namespace) -> dict[str, Any]:
         integration_id = canonical_id(args.integration_id, "Integration id")
         value = load_integration_record(skill_root, integration_id, required=True)
         if args.resume:
-            value = resume_integration(skill_root, value)
+            value = resume_integration(context, skill_root, value, args)
+        else:
+            value = describe_checkout(context, skill_root, value, args)
         return {"integration": value}
     if args.resume:
         raise HarnessError("--resume requires --integration-id.")
-    return {"integrations": integration_records(skill_root)}
+    return {"integrations": [describe_checkout(context, skill_root, item, args)
+                             for item in integration_records(skill_root)]}
 
 def integration_contract_snapshots(skill_root: Path, change_ids: list[str]) -> list[dict[str, Any]]:
     snapshots = []
@@ -619,7 +743,7 @@ def persist_integration_recovery(
 ) -> None:
     record["status"] = "landing_recovery_required" if phase != "pre_merge" else "ready_for_review"
     record["landing_phase"] = phase
-    record["last_error"] = str(error)
+    record["last_error"] = portable_error(error)
     record["updated_at"] = utc_now()
     try:
         atomic_write_json(path, record)
@@ -635,6 +759,8 @@ def integrate_complete(args: argparse.Namespace) -> dict[str, Any]:
     integration_id = canonical_id(args.integration_id, "Integration id")
     path = integration_record_path(skill_root, integration_id)
     record = load_integration_record(skill_root, integration_id, required=True)
+    if record.get("status") in {"aborted", "preparing_failed", "preparing"}:
+        raise HarnessError("Integration is not ready for completion.")
     if record.get("status") == "integrated":
         current = git_value(context["project_root"], "rev-parse", "HEAD")
         if current != record.get("landing_commit"):
@@ -645,7 +771,7 @@ def integrate_complete(args: argparse.Namespace) -> dict[str, Any]:
         return {"status": "already_integrated", "landing_commit": current, "record": record}
     phase = record.get("landing_phase", "not_started")
     if record.get("status") == "conflict" and phase in {"not_started", "pre_merge"}:
-        conflict_worktree = validated_integration_worktree(skill_root, record)
+        conflict_worktree = checkout(context, skill_root, record, args)
         unresolved = git(conflict_worktree, "diff", "--name-only", "--diff-filter=U", check=False).stdout.strip()
         if unresolved:
             raise HarnessError(f"Integration still has unresolved conflicts:\n{unresolved}")
@@ -660,7 +786,7 @@ def integrate_complete(args: argparse.Namespace) -> dict[str, Any]:
     validation_passed = bool(args.validation_passed or record.get("validation_passed"))
     if not validation or not validation_passed:
         raise HarnessError("Integration requires passing aggregate validation evidence.")
-    worktree = validated_integration_worktree(skill_root, record)
+    worktree = checkout(context, skill_root, record, args)
     integration_head = record.get("landing_candidate_commit")
     if phase in {"not_started", "pre_merge"}:
         if not worktree.exists():
@@ -671,6 +797,9 @@ def integrate_complete(args: argparse.Namespace) -> dict[str, Any]:
         integration_head = git_value(worktree, "rev-parse", "HEAD")
         if not integration_head:
             raise HarnessError("Integration worktree has no candidate commit.")
+        if (not record.get("candidate_commit") or git(worktree, "merge-base", "--is-ancestor",
+                record["candidate_commit"], integration_head, check=False).returncode != 0):
+            raise HarnessError("The reviewed branch no longer contains the staged Integration candidate.")
         if not args.review_report:
             raise HarnessError("I2 requires --review-report for the independently reviewed candidate.")
         review_report = integration_review_report(args.review_report, record, integration_head)
@@ -695,6 +824,10 @@ def integrate_complete(args: argparse.Namespace) -> dict[str, Any]:
     acquire_writer(skill_root, "integration", record["integration_id"])
     try:
         if phase in {"not_started", "pre_merge"}:
+            require_portable_evidence([validation, review_report])
+            location.resolve(context, skill_root, record, args)
+            if git_value(worktree, "rev-parse", "HEAD") != integration_head:
+                raise HarnessError("Integration candidate changed during I2 verification.")
             revalidate_dependency_bindings(skill_root, record)
             record["status"] = "landing"
             record["landing_phase"] = "pre_merge"
@@ -719,6 +852,11 @@ def integrate_complete(args: argparse.Namespace) -> dict[str, Any]:
             record["updated_at"] = utc_now()
             atomic_write_json(path, record)
             phase = "pre_merge"
+            if (git_value(context["project_root"], "branch", "--show-current") != canonical_branch
+                    or git(context["project_root"], "status", "--porcelain").stdout.strip()
+                    or git(worktree, "status", "--porcelain").stdout.strip()
+                    or git_value(worktree, "rev-parse", "HEAD") != integration_head):
+                raise HarnessError("Canonical or candidate checkout changed during approval.")
             canonical_head = git_value(context["project_root"], "rev-parse", "HEAD")
             if canonical_head == integration_head:
                 landing = integration_head
@@ -749,9 +887,9 @@ def integrate_complete(args: argparse.Namespace) -> dict[str, Any]:
             phase = "registry_committed"
 
         if phase == "registry_committed":
-            if worktree.exists():
-                remove_integration_worktree(context, skill_root, worktree)
-            git(context["project_root"], "branch", "-d", record["branch"], check=False)
+            if git_value(context["project_root"], "rev-parse", "HEAD") != record["landing_commit"]:
+                raise HarnessError("Canonical HEAD no longer matches the reviewed landing.")
+            remove_integration_worktree(context, skill_root, record, args, abort=False)
             record["landing_phase"] = "cleanup_complete"
             record["status"] = "integrated"
             record["last_error"] = None
@@ -788,26 +926,48 @@ def integrate_abort(args: argparse.Namespace) -> dict[str, Any]:
     integration_id = canonical_id(args.integration_id, "Integration id")
     path = integration_record_path(skill_root, integration_id)
     record = load_integration_record(skill_root, integration_id, required=True)
-    canonical_head = git_value(context["project_root"], "rev-parse", "HEAD")
+    canonical_head = git_value(context["project_root"], "rev-parse", "--verify",
+                               "refs/heads/" + record["canonical_branch"])
+    if not canonical_head:
+        raise HarnessError("Cannot verify the canonical branch before abort.")
     landed_candidate = record.get("landing_candidate_commit")
     if (
         record.get("landing_phase", "not_started") not in {"not_started", "pre_merge"}
-        or (landed_candidate and canonical_head == landed_candidate)
+        or (landed_candidate and git(context["project_root"], "merge-base", "--is-ancestor",
+                                     landed_candidate, canonical_head, check=False).returncode != 1)
     ):
         raise HarnessError("A canonically landed Integration cannot be aborted; resume completion instead.")
-    worktree = validated_integration_worktree(skill_root, record)
-    if worktree.exists():
-        git(worktree, "merge", "--abort", check=False)
-        git(worktree, "cherry-pick", "--abort", check=False)
-        try:
-            remove_integration_worktree(context, skill_root, worktree)
-        except Exception as exc:
-            record["last_error"] = str(exc)
-            record["updated_at"] = utc_now()
-            atomic_write_json(path, record)
-            raise
-    if record.get("branch"):
-        git(context["project_root"], "branch", "-D", record["branch"], check=False)
+    if record.get("status") == "aborted":
+        writer = read_json(writer_lock_path(skill_root) / "owner.json", {})
+        if writer.get("kind") == "integration" and writer.get("owner_id") == integration_id:
+            release_writer(skill_root, "integration", integration_id)
+        return {"status": "aborted", "integration_id": integration_id}
+    location.validate_record(record)
+    try:
+        if record["status"] in {"preparing", "preparing_failed"}:
+            # Git may have failed before creating either artifact. Never claim a leftover ref by name.
+            file = location.binding_file(context, integration_id)
+            pending = location.read_binding(context, record) if file.exists() and "location" in record else {}
+            if pending.get("stage") in {"bound", "detaching", "removing", "removed", "cleaned"}:
+                remove_integration_worktree(context, skill_root, record, args, abort=True)
+            elif location.registration(context, record) or location.branch_tip(context, record["branch"]):
+                raise HarnessError("Creation was interrupted. Verify ownership before attempting recovery.")
+            elif pending:
+                target = location.physical(pending.get("path"), "Reserved Integration target")
+                location.check_host(args, target)
+                if os.path.lexists(target):
+                    info = target.stat()
+                    if (pending.get("directory") != [info.st_dev, info.st_ino] or not info.st_ino
+                            or not target.is_dir() or any(target.iterdir())):
+                        raise HarnessError("Cannot confirm ownership of the reserved directory. Preserving it.")
+                    target.rmdir()
+        else:
+            remove_integration_worktree(context, skill_root, record, args, abort=True)
+    except Exception as exc:
+        record["last_error"] = portable_error(exc)
+        record["updated_at"] = utc_now()
+        atomic_write_json(path, record)
+        raise
     record["status"] = "aborted"
     record["updated_at"] = utc_now()
     atomic_write_json(path, record)

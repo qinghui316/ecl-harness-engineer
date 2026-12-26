@@ -19,6 +19,28 @@ project Harness exists.
 An existing-project migration rejects `--analysis-bundle`. It does not run the extractor,
 Analyzer, Auditor, Creator, renderer, independent reviewer, or project test suite.
 
+## Runtime And Checkout Preflight
+
+Before H1 run `project migrate --check --project-root <path>` from ECL Harness Engineer.
+This previews the distribution in temporary storage without changing project files or healing
+unfinished transactions. Inspect `runtime_diff`, `customizations`, `blockers`, `worktree_locations`
+and `diff_digest`. A project without an identity reports initialization separately.
+
+Compare managed files with their installed Runtime baseline or the bundled legacy fingerprints.
+Review unknown edits, retired launchers and additional package files before replacement. Preserve
+needed custom code outside the mirrored package or reconcile it with the upgrade. Only after H1
+explicitly approves the reviewed replacements, supply `--accept-runtime-diff <diff_digest>`.
+A changed diff requires renewed review. Structural blockers require repair regardless of approval.
+The managed location block in the Integration workflow is synchronized separately. Reconcile
+conflicting unmarked checkout instructions manually, preserving project-specific workflow steps.
+
+Preserve existing Git local configuration. Active legacy internal records must agree with the
+exact historical directory. Legacy `external_checkout` records must match their original path
+digest and actual Git registration, independent of the current preference. Verify them during
+preflight and persist a local binding on first mutating use. Preserve terminal history. Resolve
+missing registrations and interrupted landing/cleanup before an upgrade. Finish active external
+Integrations using a compatible Runtime before any downgrade.
+
 ## Preserved State
 
 - Keep the opaque project id and analysis status.

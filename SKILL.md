@@ -89,9 +89,13 @@ Use the public runtime rather than hand-writing identity, links, Registry state,
 ```text
 python <skill-dir>/scripts/harness_cli.py project init --project-root <path> --analysis-bundle <bundle>
 python <skill-dir>/scripts/harness_cli.py project audit --project-root <path> [--analysis-bundle <bundle>]
+python <skill-dir>/scripts/harness_cli.py project migrate --project-root <path> --check
 python <skill-dir>/scripts/harness_cli.py project migrate --project-root <path>
 python <skill-dir>/scripts/harness_cli.py project doctor --project-root <path>
 ```
+
+Before H1, inspect the migration diff and active checkout diagnostics in `references/migration.md`.
+Only accept replacement of reviewed customizations with the matching diff digest.
 
 Without a complete bundle, `init` may only report `bootstrapped` and
 `semantic_complete: false`. Existing-project `migrate` does not accept a semantic bundle and never
@@ -148,7 +152,7 @@ integration base does not block a parallel work Lane.
 | Architecture and mechanical checks | `references/architecture-diagrams.md`, `references/linter-templates.md` |
 | Audit dimensions, weights, and acceptance checks | `references/audit-rubric.json` |
 | Parallel work Lanes, coordination Registry, contracts, exact commit ranges, integration approval (I2) | `references/coordination-and-integration.md` |
-| Create, attach, detach, or remove a Git worktree | `references/project-skill-architecture.md`, `references/coordination-and-integration.md` |
+| Locate, create, recover, attach, detach, or remove a Git worktree | `references/project-skill-architecture.md`, `references/coordination-and-integration.md` |
 | Five-Change trigger, periodic Harness review (E1), independent reviewer, accepted update | `references/evolution.md` |
 | Existing project Harness update | `references/migration.md` |
 | Runtime maintenance or traceback diagnosis | `references/runtime-modules.md` |

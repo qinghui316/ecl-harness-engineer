@@ -14,8 +14,8 @@ locks/evolution-owner/
 ```
 
 `state/registry/integrations/<integration-id>.json` is the durable Integration Record.
-`state/integrations/<integration-id>/` is the temporary Integration worktree; it is not a second
-record store.
+The portable `worktree` key is `state/integrations/<integration-id>`. It is also the default
+location. Look up a checkout through the public command, never by joining the key to a root.
 
 Use one file per Registry record and replace each file atomically. Do not require a daemon,
 heartbeat loop, or shared chat.
@@ -133,6 +133,47 @@ Compare recorded and current commits by Git ancestry: `equal`, `canonical_advanc
 informational; divergence or an unavailable commit requires repair. A plain hash mismatch is not
 enough to claim Git divergence.
 
+## Integration Worktree Location
+
+Use explicit host instructions or a public interface to obtain mandatory constraints. Pass
+`--host-worktree-root` for containment and/or `--host-worktree-path` for an exact target. Supply
+the applicable constraints again on subsequent commands. Host-specific attachment remains an Agent
+action. Never infer locations from host names, hidden settings or private databases.
+
+Only `integrate start` selects a checkout. Use the first supplied preference:
+
+1. `--worktree-path` (exact destination) or `--worktree-root` (existing physical local directory).
+2. The single value of `git config --local --no-includes --get-all harness.integrationWorktreeRoot`.
+3. `ECL_INTEGRATION_WORKTREE_ROOT` for a user default shared by projects.
+4. The host location when supplied, otherwise the portable key inside the physical Harness.
+
+An external root selects `<root>/<integration-id>/<primary-repository-name>`. A mandatory exact
+target inside a preferred root defines its own layout. An incompatible effective preference or an
+invalid location stops creation before Registry publication. Use a matching explicit override or
+correct the named preference. Never fall back to another location after a failure. Reject occupied
+destinations, existing branches, links, primary/managed directory overlap, traversal and aliases.
+
+Use `integrate status --integration-id <id>` for `resolved_worktree`, `location_source`,
+`binding_status` and `worktree_error`. The list form diagnoses each active record too. Changes to
+preferences do not move active checkouts. `project doctor` reports both the new location policy
+and active bindings. After an intentional Git move, inspect the old path, new registration and
+administrative identity. Use `project doctor --rebind-integration <id>` to update the local
+binding only after the registration and marker agree. A manually deleted or copied directory,
+a foreign common-dir, another branch or an occupied old path requires manual investigation.
+An interrupted creation can recover its marker only from the same physical reservation and base.
+If creation produced no Git artifacts, abort can release an empty, identified reservation.
+
+Automatic cherry-pick cancellation requires the original conflict file and index snapshot.
+If it changed, preserve local edits and explicitly resolve or cancel the pick before retrying.
+Inspect hidden local changes flagged by assume-unchanged or skip-worktree before cleanup.
+
+Before removal, record local cleanup intent for the selected action and exact head. A failed
+abort can only resume abort. Verify both discovery link ancestors and targets, detach just their
+nodes, reject remaining directory Junctions, and preserve untracked or ignored files for review.
+Use non-force Git removal. On retry, absence is accepted only with matching cleanup evidence
+and no remaining registration or administrative directory. Compare the exact ref and expected
+object ID before deleting a temporary branch. The same checks apply to both locations.
+
 ## Integration And Integration Approval
 
 Integration begins only after a user requests it.
@@ -198,7 +239,7 @@ snapshot for evidence-only prerequisites; registry commit must not set `integrat
 Changes.
 
 The same teardown protects `integrate complete` and `integrate abort`. A cleanup failure keeps the
-record and exact failure path for retry; it must not repeat canonical landing or Registry writes.
+record and local cleanup intent for retry; it must not repeat canonical landing or Registry writes.
 `integrate abort` is allowed only before canonical landing. After landing, forward recovery through
 `integrate complete` is required; abort never rewinds the canonical branch.
 For a user-managed secondary worktree, run the tracked connector with `--detach` (or `-Detach` for

@@ -42,6 +42,8 @@ duplication findings.
 | `rendering.py` | L1/L2/L3, architecture, rules, workflows, checks |
 | `changes.py` | Change lifecycle, INDEX, preflight, contracts, Evolution eligibility |
 | `reviews.py` | Integration review and independent Evolution review validation |
+| `worktree_location.py` | Host constraints, creation preferences, checkout ownership and verified location recovery |
+| `runtime_upgrade.py` | Runtime inventory, migration diff and managed Integration workflow updates |
 | `integration.py` | Exact ranges, integration approval (I2), Registry update, retry phases |
 | `evolution.py` | Exclusive Evolution lease, staging, independent review, recoverable transaction, results |
 | `project_commands.py` | Project audit/doctor and supported creation-time orchestration |

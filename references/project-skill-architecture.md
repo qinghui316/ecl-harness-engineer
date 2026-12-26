@@ -7,9 +7,8 @@ workflows, Change history, contracts, Integration results, and Evolution experie
 and optional human-facing project documentation remain in the project repository, but repository prose
 is not a runtime knowledge dependency.
 
-All local worktrees and supported coding runtimes read one physical Harness. Machine facts such as
-absolute paths, Git common dir, interpreter, links, and temporary processes exist only while a
-command runs.
+All local worktrees and supported coding runtimes read one physical Harness. Resolve machine facts at command time. Keep checkout recovery data local to the business
+repository's Git common directory, outside shared Harness content and distribution.
 
 ## Stable Identity
 
@@ -78,6 +77,21 @@ Project, Skill, Change, contract, and Integration paths are project-relative or 
 
 Resolve the current interpreter when a launcher executes. PowerShell, Node, and Python connectors
 remain independent pre-discovery host entries, not separate coordination implementations.
+
+## Local Integration Identity
+
+A version 1 `location` in an Integration record contains an internal/external creation kind and
+opaque binding ID. The logical key remains Skill-relative. The binding below
+`<git-common-dir>/ecl-harness/integrations/<project-id>/<integration-id>.json` records the
+local path, source, administration identity, creation reservation and cleanup progress.
+An ownership marker lives in the linked checkout's Git administration directory. Validate
+both against project identity, exact branch, registered path, Git top level, administrative
+backlink and common directory before mutating a checkout. A path digest alone cannot authorize
+a new checkout. These files are local recovery evidence, never shared project knowledge.
+
+Read `references/coordination-and-integration.md` for location selection and recovery.
+The same physical Harness serves internal and external checkouts. Other hosts may supply
+mandatory location constraints without installing another Runtime or changing discovery links.
 
 ## Parallel Work Lane Discovery
 

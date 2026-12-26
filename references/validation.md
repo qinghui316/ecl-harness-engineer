@@ -52,7 +52,7 @@
     integration bases remain explicit findings where applicable.
 16. Non-Git to Git transition preserves project identity and state, rebinds parallel work Lane assignment to the
     named branch, attaches current worktrees, and leaves a future-worktree connector.
-17. Init and full migrate use one renderer. Ordinary formal documents update directly inside a
+17. Only init renders initial knowledge. Existing-project migration preserves it. Ordinary formal documents update directly inside a
     Structured Change; `change reindex/close` rebuilds catalog and refreshes only changed document
     source baselines without analysis, full-project renderer, independent review, or revision change.
 18. Agent review searches catalog neighbors before Create and independently judges semantic
@@ -75,6 +75,17 @@
   reports stale locks and recovery state.
 - Evolution/change-close concurrency does not lose evaluated IDs or queue Changes.
 - Rejected/noop Evolution leaves the non-state Harness content digest unchanged; keep changes it.
+
+## Worktree Location Acceptance
+
+Exercise creation preferences and hard host constraints separately, then run real Git conflict,
+resume, I2, abort, move and crash recovery in disposable repositories. Verify same-name
+collisions, physical containment, registration and ownership, cleanup intent and unchanged
+physical Harness content. Inspect errors, reports, shared history and manifest for absolute paths.
+Test legacy active records and digest-bound Runtime overwrite approval through the public CLI.
+
+Use `ECL_TEST_CROSS_DRIVE_ROOT` only for an explicitly isolated Windows test root on a second
+volume. Report native Windows, Linux, WSL, macOS, simulated path semantics and skips separately.
 
 ## Capability Contract Gate
 

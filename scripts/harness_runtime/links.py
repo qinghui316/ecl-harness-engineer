@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from .core import HarnessError, MANAGED_CONNECTOR_MARKER, MANAGED_ROUTE_BEGIN, MANAGED_ROUTE_END, MAX_ROUTE_BYTES, TEXT_SUFFIXES, atomic_write_bytes, atomic_write_text, is_link_like, normalize_lexical_path, normalize_path, read_json, reject_linked_ancestors, remove_owned_tree, render, run, safe_relative, unlink_directory_link_node
+from .core import HarnessError, MANAGED_CONNECTOR_MARKER, MANAGED_ROUTE_BEGIN, MANAGED_ROUTE_END, MAX_ROUTE_BYTES, TEXT_SUFFIXES, atomic_write_bytes, atomic_write_text, git, is_link_like, normalize_lexical_path, normalize_path, read_json, reject_linked_ancestors, remove_owned_tree, render, run, safe_relative, unlink_directory_link_node
 from .project import worktree_roots
 
 
@@ -274,6 +274,7 @@ def detach_worktree_links(worktree: Path, skill_root: Path) -> dict[str, dict[st
         raise HarnessError("The primary worktree hosts the physical project Harness and cannot be detached.")
     statuses: dict[str, dict[str, str]] = {}
     for name, path in links.items():
+        reject_linked_ancestors(worktree, path.parent, "Harness detach")
         if not (path.exists() or is_link_like(path)):
             statuses[name] = {"path": str(path), "status": "missing"}
         elif not is_link_like(path):
@@ -286,6 +287,9 @@ def detach_worktree_links(worktree: Path, skill_root: Path) -> dict[str, dict[st
     try:
         for name, path in links.items():
             if statuses[name]["status"] == "detached":
+                reject_linked_ancestors(worktree, path.parent, "Harness detach")
+                if not is_link_like(path) or not same_target(path, skill_root):
+                    raise HarnessError("Harness link changed during detach.")
                 unlink_directory_link_node(path)
                 removed.append(path)
     except Exception as exc:
@@ -303,6 +307,12 @@ def runtime_roots(context: dict[str, Any], args: argparse.Namespace) -> list[tup
     del args
     roots: list[tuple[str, Path]] = []
     for worktree in worktree_roots(context):
+        if context["mode"] == "multi_lane":
+            info = git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
+            paths = info.stdout.splitlines()
+            if (len(paths) != 2 or is_link_like(worktree / ".git")
+                    or Path(paths[0]) != context["git_common_dir"] or Path(paths[1]) != worktree):
+                raise HarnessError(f"Refusing to install links in a mismatched Git checkout: {worktree}")
         roots.append(("codex", worktree / ".agents" / "skills"))
         roots.append(("claude", worktree / ".claude" / "skills"))
     result: list[tuple[str, Path]] = []

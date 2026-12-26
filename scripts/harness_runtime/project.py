@@ -54,6 +54,8 @@ def discover_project_identity(context: dict[str, Any]) -> dict[str, Any]:
     return context
 
 def project_context(project_root: Path) -> dict[str, Any]:
+    if any(os.environ.get(key) for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")):
+        raise HarnessError("Clear Git repository context overrides before using a project-bound Harness.")
     lexical_request = Path(os.path.abspath(project_root))
     if is_link_like(lexical_request):
         raise HarnessError(f"Project root must be a physical directory, not a link: {lexical_request}")
@@ -114,19 +116,36 @@ def canonical_branch_and_commit(context: dict[str, Any], requested: str | None =
             return branch, commit
     return context.get("branch"), context.get("head")
 
+def worktree_registrations(context: dict[str, Any]) -> list[dict[str, str]]:
+    """Keep missing, locked and detached entries. Never infer absence from a Git failure."""
+    raw = git(context["project_root"], "worktree", "list", "--porcelain", "-z").stdout
+    entries = []
+    for block in raw.split("\0\0"):
+        if not block:
+            continue
+        entry = {}
+        for field in block.split("\0"):
+            key, _, value = field.partition(" ")
+            if key:
+                entry[key] = value
+        path = entry.get("worktree", "")
+        if not Path(path).is_absolute() or "\ufffd" in path or "\n" in path:
+            raise HarnessError("Git returned an invalid worktree registration.")
+        entries.append(entry)
+    if not entries:
+        raise HarnessError("Git returned no worktree registrations.")
+    return entries
+
+
 def worktree_roots(context: dict[str, Any]) -> list[Path]:
     if context["mode"] == "single_lane":
         return [context["project_root"]]
-    result = git(context["project_root"], "worktree", "list", "--porcelain", check=False)
-    roots: list[Path] = []
-    if result.returncode == 0:
-        for line in result.stdout.splitlines():
-            if line.startswith("worktree "):
-                candidate = Path(line.removeprefix("worktree ").strip()).resolve()
-                if candidate.is_dir():
-                    roots.append(candidate)
-    if not roots:
-        roots.append(context["project_root"])
+    roots = []
+    for entry in worktree_registrations(context):
+        path = Path(entry["worktree"])
+        if path.is_dir() and "bare" not in entry:
+            reject_linked_ancestors(Path(path.anchor), path, "Git worktree")
+            roots.append(path)
     return list(dict.fromkeys(roots))
 
 def primary_worktree_root(context: dict[str, Any]) -> Path:

@@ -68,6 +68,8 @@ command after the operation completes.
 | `registry.py` | Bound coordination Registry record reads and parallel work Lane identity |
 | `transactions.py` | Exclusive write lock, short Registry lock, guarded commands, transaction journal, rollback, and recovery |
 | `changes.py` | ECL evidence, lifecycle, INDEX/search/context, preflight, contracts, and five-Change eligibility |
+| `worktree_location.py` | Host constraints, creation preferences, checkout ownership and verified location recovery |
+| `runtime_upgrade.py` | Runtime inventory, migration diff and managed Integration workflow updates |
 | `integration.py` | Exact commit-range Integration, independent review binding, integration approval (I2), and retry phases |
 | `evolution.py` | Exclusive Evolution lease, candidate staging, independent review, recoverable transaction, and results |
 | `knowledge.py` | Markdown metadata, generated catalog/source baseline, source fingerprints, source-change findings, and legacy index conversion |
@@ -85,7 +87,9 @@ exposes only `project audit|doctor`.
 | `project audit` | `project_commands.py` | `knowledge.py`, `changes.py`, `links.py`, `transactions.py` |
 | `project doctor` | `project_commands.py` | `links.py`, `registry.py`, `transactions.py` |
 | `change *` | `changes.py` | `contracts.py`, `registry.py`, `transactions.py` |
-| `integrate *` | `integration.py` | `reviews.py`, `changes.py`, `registry.py`, `transactions.py` |
+| `integrate *` | `worktree_location.py` | Host constraints, creation preferences, checkout ownership and verified location recovery |
+| `runtime_upgrade.py` | Runtime inventory, migration diff and managed Integration workflow updates |
+| `integration.py` | `reviews.py`, `changes.py`, `registry.py`, `transactions.py` |
 | `evolve *` | `evolution.py` | `analysis.py`, `rendering.py`, `reviews.py`, `transactions.py` |
 | `knowledge scan|check` | `knowledge.py` | `project.py`, `transactions.py` |
 

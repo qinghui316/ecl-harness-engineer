@@ -243,7 +243,7 @@ def reject_linked_ancestors(base: Path, target: Path, label: str) -> None:
         raise HarnessError(f"{label} has a linked project root: {current}")
     for part in relative.parts:
         current = current / part
-        if (current.exists() or current.is_symlink()) and is_link_like(current):
+        if is_link_like(current):
             raise HarnessError(f"{label} must not traverse a link or junction: {current}")
 
 def reject_tree_links(root: Path, label: str) -> None:

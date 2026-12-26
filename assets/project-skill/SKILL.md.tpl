@@ -59,7 +59,7 @@ Runtime/schema/templates and does not regenerate project knowledge. E1 follows
 overlap, while Runtime only validates metadata, links, content digests, and exact conflicts. Use
 `references/bootstrap/project.md` only for an approved empty-project bootstrap Change. Read
 `references/runtime-modules.md` only to maintain a helper or diagnose a traceback. Read the
-Integration workflow before creating, detaching, or removing a worktree.
+Integration workflow before creating, locating, recovering, detaching, or removing a worktree.
 
 Read `references/git-collaboration.md` only when creating, sharing, cloning, updating, reviewing, or
 diagnosing an independent Git repository for this project Skill. Ordinary project work does not load
