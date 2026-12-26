@@ -110,6 +110,8 @@ def acquire_writer(skill_root: Path, kind: str, owner_id: str) -> Path:
         raise HarnessError(
             f"Shared project Harness writer is already owned by {current.get('kind', 'unknown')}:"
             f"{current.get('owner_id', 'unknown')}."
+            + (" Retry integrate complete after Evolution finishes."
+               if kind == "integration" and current.get("kind") == "evolution" else "")
         ) from exc
     atomic_write_json(
         lock / "owner.json",

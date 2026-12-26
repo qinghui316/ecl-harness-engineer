@@ -56,9 +56,13 @@ ECL 是 **Evolution Constraint Language**，即演进约束语言。
 
 ## 核心循环
 
-![从项目证据到可靠交付](assets/readme/core-loop.png?v=20260902)
-
-ECL Harness Engineer 使用一条统一路径：
+```mermaid
+flowchart LR
+    A[项目证据] --> B[项目 Harness] --> C[Structured Change] --> D[验证并收尾]
+    D -->|按需集成| E[Integration · I2]
+    D -->|累计五个合格 Change| F[自动 Evolution]
+    F -->|通过独立审查和验证| B
+```
 
 1. **分析**：从源码、manifest、接口、配置和测试理解真实项目。
 2. **创建 Harness**：生成项目知识、工作流、规则和确定性辅助能力。
@@ -72,8 +76,6 @@ Registry、锁和发布事务。
 
 ## Project Harness 提供什么
 
-![Project Harness 能力结构](assets/readme/directory-map.png?v=20260902)
-
 | 能力 | 带来的结果 |
 | --- | --- |
 | **Project Knowledge** | L1 项目总览、L2 模块与系统、L3 语义桥和 Architecture Map |
@@ -82,7 +84,7 @@ Registry、锁和发布事务。
 | **Reference Maps** | 参考项目的机制、接口、调用流、测试、可借鉴点和适配边界 |
 | **Coordination** | Lane、Registry、affected paths、contracts 和并行冲突预检 |
 | **Integration** | 精确 Change 边界、候选集成、独立 review 和 CHECKPOINT I2 |
-| **Evolution** | 五 Change 窗口、经验生命周期、独立 Judge 和 CHECKPOINT E1 |
+| **Evolution** | 五 Change 窗口、经验生命周期、自动认领和独立审查 |
 | **Greenfield** | Go、TypeScript、Python 的 CLI/Web API 六种成熟项目起点 |
 
 Project Harness 中的 L1/L2/L3 会完整表达经过项目证据验证的知识，不要求项目预先拥有完善的
@@ -120,18 +122,24 @@ Integration 以 Change 的精确完成边界为单位组合候选，而不是笼
 
 ## 五 Change Evolution
 
-![五 Change Evolution](assets/readme/auto-evolve.png?v=20260902)
+```mermaid
+flowchart LR
+    A[Change 收尾] --> C[认领一批]
+    B[Stop Hook 兜底] --> C
+    C --> D{是否有可沉淀的改进}
+    D -->|有| E[暂存候选并独立审查]
+    D -->|无| F[noop]
+    E -->|通过| G[keep]
+    E -->|未通过| H[rejected]
+```
 
-每积累五个证据和验证完整的 Change，project Harness 会形成一个 Evolution 窗口：
+每积累五个合格的 Change，完成收尾的 Agent 就用当前会话 ID 认领这一批。多个 worktree
+共用一把写锁，只有认领成功的会话会执行。Agent 从实际证据中提炼经验，决定保留、合并、
+更新、淘汰或仅归档。候选须通过独立审查、评分至少 80、无阻塞问题且验证通过，才会应用。
 
-1. 从 Change、审计和知识 findings 中发现重复问题与有效经验。
-2. 将经验分类为 Promote、Retain、Merge、Retire 或 Archive-only。
-3. 在 **CHECKPOINT E1** 确认本轮 Evolution。
-4. 由唯一 Owner 形成候选，并交给独立 Judge 评估。
-5. 只有分数、hard issue 和验证门禁全部通过的候选才会发布。
-
-这是一条只吸收项目真实经验的演进棘轮：项目知识会持续更新，但不会把一次性建议或未经验证的
-经验直接提升为长期规则。
+项目初始化或迁移时，会为 Codex、Claude Code 和 Antigravity 注册项目级 Stop Hook。
+它只在有待处理批次时接手处理。其他客户端通过项目 Skill 的收尾流程执行。新生成的配置默认
+由 Git 本地排除。已有的受跟踪配置会保留其他 Hook，合并结果列出改动路径。
 
 ## 快速开始
 

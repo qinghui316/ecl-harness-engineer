@@ -21,7 +21,7 @@ from harness_runtime.changes import (
     change_reindex, change_resume, change_search, change_status,
 )
 from harness_runtime.integration import integrate_abort, integrate_complete, integrate_start, integrate_status
-from harness_runtime.evolution import evolve_check, evolve_mark_complete, evolve_stage, evolve_status
+from harness_runtime.evolution import evolve_check, evolve_release, evolve_mark_complete, evolve_stage, evolve_status
 from harness_runtime.knowledge import knowledge_check, knowledge_scan
 
 class HostConstraint(argparse.Action):
@@ -147,7 +147,9 @@ def build_parser() -> argparse.ArgumentParser:
     check = evolve_actions.add_parser("check")
     add_common(check)
     check.add_argument("--claim-owner")
-    check.add_argument("--e1-confirmed", action="store_true")
+    release = evolve_actions.add_parser("release")
+    add_common(release)
+    release.add_argument("--owner", required=True)
     evolve_status_parser = evolve_actions.add_parser("status")
     add_common(evolve_status_parser)
     stage = evolve_actions.add_parser("stage")
@@ -195,6 +197,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         ("integrate", "complete"): integrate_complete,
         ("integrate", "abort"): integrate_abort,
         ("evolve", "check"): evolve_check,
+        ("evolve", "release"): evolve_release,
         ("evolve", "status"): evolve_status,
         ("evolve", "stage"): evolve_stage,
         ("evolve", "mark-complete"): evolve_mark_complete,

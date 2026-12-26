@@ -14,8 +14,8 @@
 - Every workflow contains Inputs, Agent Judgment, Deterministic Commands, Actions, Outputs, Exit,
   Stop And Escalate, and Rule IDs.
 - Repository routes are bounded managed blocks; connector is host-runnable before Skill discovery.
-- Business-repository integration is limited to bounded managed routes, the host-native connector,
-  and the Git common exclusion entry.
+- Verify project-local Stop entries, preservation of unrelated commands and settings, tracked
+  configuration reports, and local excludes for newly created configurations. Test a linked checkout.
 
 ## Semantic Scenarios
 
@@ -44,7 +44,8 @@
     validation/review to the exact candidate commit, waits for integration approval (I2), and never refreshes Wiki or
     enters Evolution count.
 13. The fifth eligible Change creates one pending set of Change IDs; later Changes queue.
-14. E1-only Evolution stages a complete candidate, independently scores it, has no E2, preserves
+14. The closing session or a fallback Stop hook claims the batch once. Test resume, stale takeover,
+    manual release, and concurrent Wiki edits. Evolution stages a candidate, independently scores it, preserves
     Change archive/INDEX/Registry, and applies accepted content through a recoverable transaction.
 15. Related integration-base or knowledge source changes return refresh-needed/replan, with
     coordination Registry/current Change/canonical facts taking precedence over periodic Wiki.

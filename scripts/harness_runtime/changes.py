@@ -775,6 +775,15 @@ def eligible_changes(skill_root: Path) -> list[dict[str, Any]]:
             result.append(item)
     return sorted(result, key=lambda item: (item.get("updated_at", ""), item.get("change_id", "")))
 
+EVOLUTION_FLOW = [
+    "Automatically claim one batch as the current session after closing the Change",
+    "Acquire the exclusive Evolution lease and write lock",
+    "Write a proposal and stage a candidate only for a durable improvement",
+    "Run independent review and required validation",
+    "Record keep, rejected, or noop",
+]
+
+
 def evolve_check_locked(skill_root: Path) -> dict[str, Any]:
     state_path = skill_root / "state" / "evolution" / "state.json"
     state = read_json(state_path, {})
@@ -796,13 +805,7 @@ def evolve_check_locked(skill_root: Path) -> dict[str, Any]:
                 "threshold": threshold,
                 "change_ids": pending_ids,
                 "queued_change_ids": queued_ids,
-                "required_flow": [
-                    "Ask for periodic Harness review approval (E1)",
-                    "Acquire the exclusive Evolution lease and write lock",
-                    "Create proposal and staged candidate",
-                    "Run independent review and required validation",
-                    "Record keep, rejected, or noop without E2",
-                ],
+                "required_flow": EVOLUTION_FLOW,
                 "updated_at": utc_now(),
             },
         )

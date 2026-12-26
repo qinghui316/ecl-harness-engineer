@@ -20,11 +20,11 @@ Create pending review state at five unevaluated qualified Changes; Changes one t
 
 **On violation:** Leave ordinary work unblocked and restore the correct pending set of Change IDs.
 
-## HR-10: Apply Accepted Evolution Without E2
+## HR-10: Apply Accepted Evolution
 
-After E1 approval, apply a proposal automatically only when every acceptance check passes. Unavailable independent review records a staged candidate as rejected and a candidate-free review as noop.
+After claiming the batch, apply a proposal automatically only when every acceptance check passes. Unavailable independent review records a staged candidate as rejected and a candidate-free review as noop.
 
-**On violation:** Do not record keep and preserve the pre-E1 Harness content digest.
+**On violation:** Do not record keep and preserve current Harness content.
 
 ## HR-12: Bound Historical Loading
 
@@ -40,7 +40,7 @@ Do not introduce daemons, remote locks, cross-machine synchronization, automatic
 
 ## HR-16: Verify Evolution Result
 
-Keep and rejected require a candidate bound to the independent review; only keep applies it. Noop requires no candidate. Rejected and noop preserve the pre-E1 Harness content digest.
+Keep and rejected require a candidate bound to the independent review; only keep applies it. Noop requires no candidate. Only keep requires an unchanged base. Rejected and noop preserve concurrent edits.
 
 **On violation:** Reject the terminal result until candidate presence, review binding, and content digest agree.
 

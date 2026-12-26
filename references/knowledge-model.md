@@ -112,7 +112,7 @@ in the running process; never persist them in manifest, Registry, INDEX, or know
   landing, update it in the same task through the current Structured Change and run `change
   reindex`. A failed synchronization reports `refresh-needed`; it does not roll back canonical
   code. Current Harness-process facts do not depend on product-code Integration.
-- After five qualified Changes and E1, Evolution may update, merge, retire, or promote any
+- After five qualified Changes, Evolution may update, merge, retire, or promote any
   agent-maintained L1/L2/L3 document. Before Create, search catalog metadata and related content,
   then choose Create, Merge, Replace, Retire, or Archive-only. Start with the five Changes and
   related owners; the Agent may widen analysis when cross-owner duplication, broad drift, global
@@ -121,7 +121,7 @@ in the running process; never persist them in manifest, Registry, INDEX, or know
   drift, broken links, invalid metadata, missing baselines, and orphan documents; they never
   infer document meaning or apply a full project knowledge refresh.
 - Run them when source drift is suspected, preflight identifies related drift, or audit, migration,
-  or E1 needs a mechanical knowledge report. Ordinary explanation, navigation, and source reading
+  or Evolution needs a mechanical knowledge report. Ordinary explanation, navigation, and source reading
   follow the document links without running a knowledge command.
 - The five-Change trigger is a review cadence, not a four-Change freshness guarantee. Review may be
   delayed or end in `noop`; Structured preflight therefore reads integration-base events and
@@ -129,7 +129,7 @@ in the running process; never persist them in manifest, Registry, INDEX, or know
   When those sources change, return
   `refresh-needed/replan` rather
   than silently trusting stale Wiki text. Full source scans belong to knowledge check, explicit
-  audit, or an Agent-authorized broad E1 analysis. Ordinary document reindex and Evolution refresh
+  audit, or an Agent-authorized broad Evolution analysis. Ordinary document reindex and Evolution refresh
   fingerprints only for changed documents.
 - Resolve coordination state from Registry contracts and integration-base events, accepted scope
   from the current Change, implemented behavior from repository
@@ -142,7 +142,7 @@ Load L1 first. Select L2 by affected paths, modules, or contracts. Select L3 onl
 translation boundary. Do not preload every module, bridge, Change, or archive.
 
 Semantic duplication, current/target classification, evidence sufficiency, and knowledge quality
-belong to Agent review; an independent reviewer is required only for E1. Runtime validates exact
+belong to Agent review; an independent reviewer is required only for Evolution. Runtime validates exact
 ID/path conflicts, frontmatter, catalog/knowledge-source-baseline integrity, links, fingerprints,
 and safe application of an accepted Evolution candidate.
 

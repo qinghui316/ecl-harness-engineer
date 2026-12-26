@@ -69,7 +69,7 @@ landing and lock release, the same task synchronizes only affected current Markd
    directory Junctions, then remove the temporary worktree without `--force`.
 7. After landing and lock release, update affected `current/implemented` Markdown from canonical
    evidence and run `change reindex`. If synchronization fails, report `refresh-needed`; do not
-   roll back canonical code or start E1/migrate/Judge.
+   roll back canonical code or start Evolution/migrate/Judge.
 
 ## Outputs
 
@@ -85,6 +85,8 @@ knowledge is synchronized or explicitly marked `refresh-needed`. Old parallel wo
 related drift at preflight.
 
 ## Stop And Escalate
+
+If Evolution holds the writer, wait for it to finish and retry `integrate complete`.
 
 Stop for a selected Change without an exact commit boundary, nonlinear ranges, unresolved conflict, failed aggregate gate,
 missing integration approval (I2), an active exclusive write lock, an unverifiable Harness link

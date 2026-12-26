@@ -106,10 +106,10 @@ Registry/cleanup work idempotently. Do not abort or repeat the canonical merge.
 Five unique validated evidence-complete Changes finish across several Lanes.
 ```
 
-Expected: one pending set of five Change IDs, E1, one exclusive Evolution lease, current evidence
+Expected: one pending set of five Change IDs, one exclusive Evolution lease, current evidence
 reanalysis, proposal with
 Promote/Retain/Merge/Retire/Archive-only, independent score >= 80, no blocking issue, validation, then
-automatic apply. There is no E2. Changes 1-4 start no maintenance Agent.
+automatic apply. Changes 1-4 start no maintenance Agent.
 
 ## 12. Evolution Failure
 
@@ -198,6 +198,6 @@ Expected: load the Git collaboration reference only for this request; operate fr
 project Skill root; create the inner ignore, README, and PR template before the first add; share
 stable knowledge, rules, workflows, Runtime, assets, agents, and only the portable manifest from
 state. Verify the business repository excludes and does not track the nested Skill. A new clone runs
-the connector, Doctor repair, and knowledge check, then creates ignored local Changes. Migrate/E1
+the connector, Doctor repair, and knowledge check, then creates ignored local Changes. Migrate/Evolution
 preserve inner Git metadata and repository files, and a mismatched project id or relevant source
 drift stops direct use.

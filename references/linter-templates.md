@@ -89,7 +89,7 @@ Missing sources, bad links, index corruption, unsafe paths, and exact ID/path co
 mechanical errors. Misplaced detail, stale wording, duplicate semantics, current/target meaning,
 knowledge-owner quality, and archive density belong to Agent/independent-reviewer judgment; Runtime does not infer them from
 keywords. Knowledge scan/check reports only; ordinary knowledge updates directly in a Structured
-Change, while init, full migrate, and accepted E1 retain their staged transaction boundaries.
+Change, while init, full migrate, and accepted Evolution retain their staged transaction boundaries.
 
 ## Stack Adaptation
 

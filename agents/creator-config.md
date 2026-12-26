@@ -8,7 +8,7 @@ and helper contract. Do not create a repository-owned Harness configuration.
 - Validated profile command/environment records.
 - Selected language adapters and detailed architecture/environment analysis.
 - `audit.json` and shared `creation-delta.json`.
-- Existing project Harness when updating through migrate or E1 Evolution.
+- Existing project Harness when updating through migrate or Evolution.
 
 ## Runtime Separation
 

@@ -34,7 +34,7 @@ project workflow, add internal functions to the facade, or bypass a public comma
   UTF-8 text normalizes line endings before hashing relative path plus content.
 - **Exclusive write lock:** prevents Integration finalization and Evolution from changing stable
   Harness content at the same time.
-- **Exclusive Evolution lease:** records which process is performing periodic Harness review (E1)
+- **Exclusive Evolution lease:** records which process is performing periodic Harness review
   and the fixed set of Change IDs under review.
 - **Filesystem operation lock:** an OS-level command lock that keeps Runtime readers and writers
   outside an in-progress file-set transaction or legacy transaction recovery.
@@ -42,7 +42,7 @@ project workflow, add internal functions to the facade, or bypass a public comma
   `evolution-state` lock is this lock applied to pending/evaluated/result state.
 - **Agent-maintained document:** the current knowledge model. The compatible
   `managed_by: renderer` value exists only for one-time migration of older Harnesses.
-- **E1 approval:** user approval to start one periodic Harness review; `E1` is not the review result.
+- **Evolution claim:** exclusive ownership of one due review batch by the current session.
 - **Integration approval (I2):** user approval after aggregate validation and independent review of
   the exact Integration candidate commit.
 
@@ -71,6 +71,7 @@ command after the operation completes.
 | `worktree_location.py` | Host constraints, creation preferences, checkout ownership and verified location recovery |
 | `runtime_upgrade.py` | Runtime inventory, migration diff and managed Integration workflow updates |
 | `integration.py` | Exact commit-range Integration, independent review binding, integration approval (I2), and retry phases |
+| `hooks.py` | Project Stop registration, host event adapters and the `scripts/ecl_stop.py` entry point |
 | `evolution.py` | Exclusive Evolution lease, candidate staging, independent review, recoverable transaction, and results |
 | `knowledge.py` | Markdown metadata, generated catalog/source baseline, source fingerprints, source-change findings, and legacy index conversion |
 | `project_commands.py` | Project init/audit/migrate/doctor orchestration and single-Lane-to-Git upgrade |

@@ -21,7 +21,7 @@ Status `blocked` is terminal; use parking when the same Change is expected to re
 - Run `change close` once to validate evidence and archive the terminal Change.
 - Rebuild the Skill-owned Change INDEX plus generated knowledge catalog/source baseline after every
   terminal close. Unchanged knowledge retains its existing source fingerprints.
-- Run `evolve check` after terminal close.
+- When `change close` returns `evolution.due`, finish handoff and automatically follow `evolve.md` for one batch.
 
 ## Actions
 

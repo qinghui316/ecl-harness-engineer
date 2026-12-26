@@ -220,7 +220,7 @@ Do not publish unlanded product behavior as shared `current/implemented` knowled
 knowledge impact in the Change, or use `target/in_progress` for an accepted long-term direction.
 After Integration lands canonical code, the same task updates only affected current Markdown and
 runs `change reindex`. For non-Git or direct canonical work, do this before Change close. This
-lightweight step does not create another Change, run migrate/E1/Judge/renderer/full audit, increment
+lightweight step does not create another Change, run migrate/Evolution/Judge/renderer/full audit, increment
 revision, or run unrelated project tests. If it fails, report `refresh-needed`; canonical code
 remains the source of truth and is not rolled back.
 
@@ -230,7 +230,7 @@ Eligible Changes are unique, completed, validation-passed, evidence-complete, an
 Integration and Evolution records and Small work are excluded. Any parallel work Lane may make the
 global count reach five.
 
-At five, create pending but do not block ordinary work. After E1:
+At five, create pending but do not block ordinary work. The current agent then follows these steps.
 
 1. Acquire the exclusive write lock followed by one Evolution lease and record the fixed set of five
    Change IDs; later Changes queue.
@@ -246,7 +246,7 @@ At five, create pending but do not block ordinary work. After E1:
 8. Apply only for score >= 80, no blocking issue, and passing validation/full test.
 9. Record keep/rejected/noop, mark evaluated IDs, preserve archive/INDEX/Registry, and clear pending.
 
-There is no E2. Passing work applies after E1. When no independent reviewer is available, record a
+Passing work applies automatically. When no independent reviewer is available, record a
 staged candidate as `rejected`; use `noop` only when no candidate exists. Rejected/noop preserve
 current content; the recoverable transaction cannot replace mutable state with a stale candidate
 copy.

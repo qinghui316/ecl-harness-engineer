@@ -189,11 +189,14 @@ def main() -> int:
             result[name] = {"path": str(path), "status": status}
             if status == "attached":
                 created.append(path)
+        hooks = json.loads(subprocess.check_output(
+            [sys.executable, "-B", str(canonical / "scripts/ecl_stop.py"), "--register", str(root)]
+        ))
     except Exception:
         for path in reversed(created):
             remove_created_link(path)
         raise
-    print(json.dumps({"ok": True, "action": "attached", "skill": str(canonical), "links": result}, indent=2))
+    print(json.dumps({"ok": True, "action": "attached", "hooks": hooks, "skill": str(canonical), "links": result}, indent=2))
     return 0
 
 

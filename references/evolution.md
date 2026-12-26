@@ -7,28 +7,37 @@ validated, evidence-complete, and not abandoned. Integration Records, Evolution 
 tasks without a Change are excluded.
 
 When five unevaluated eligible Changes exist, create `state/evolution/pending.json`. Any parallel
-work Lane may make the global count reach five. A pending file is a reminder, not a lock on ordinary
-work. E1 is the user approval checkpoint that authorizes this review; commands and persisted state
-retain the `E1` identifier for compatibility.
+work Lane may make the global count reach five. After `change close` returns `evolution.due`,
+finish the handoff and run `evolve check --claim-owner <session-id>`. The first session to
+claim runs one batch, regardless of worker role. Leave later batches queued.
+
+The project Stop hook is a fallback. Codex and Claude Code receive `block`, Antigravity receives
+`continue`. The English continuation identifies the owner, the five Changes, and the workflow.
+Skip recursive continuations and Antigravity error or cancellation events. Missing scripts,
+idle projects, contention, and adapter errors produce no continuation. Successful Stop claims and
+resumes appear in `state/evolution/stop.jsonl`. Inspect `results.tsv` for actual terminal outcomes.
+Other hosts and untrusted checkouts can follow the same Skill workflow without a hook.
 
 Order eligible Changes by `updated_at`, then `change_id`, and place the first five IDs in
-`pending.json`. E1 approval binds that recorded set. The lease copies the same IDs and rejects a
+`pending.json`. The automatic claim binds that recorded set. The lease copies the same IDs and rejects a
 mismatch; later eligible Changes remain queued for the next review.
 
 ## Exclusive Evolution Lease
 
-After E1 approval, acquire the exclusive Evolution lease at
+At claim time, acquire the exclusive Evolution lease at
 `state/registry/locks/evolution-owner/` using an atomic directory create. If another process holds
-the lease, report it and do not start a second review. Release the lease only after a terminal
-result. On failure, retain it for diagnosis and retry rather than inventing a separate blocked
-Evolution state. Store the current non-state Harness content digest in the lease record; this
+the lease, leave it to that owner. The owner may resume with the same ID. An explicit claim by
+that owner or a successful stage renews the lease. After two hours without progress another session
+can take over. For manual recovery, inspect `evolve status` and run `evolve release --owner <id>`.
+Both recovery paths discard abandoned staging and keep the batch eligible. Store the current
+non-state Harness content digest in the lease record. This
 verifies later changes but does not provide a snapshot or rollback. The lease records the fixed set
 of Change IDs under review. Changes completed during the review queue for the next set and must not
 be marked evaluated by the current proposal.
 
-The E1 claim command first acquires the exclusive write lock, then creates the Evolution lease. It
+The automatic claim command first acquires the exclusive write lock, then creates the Evolution lease. It
 holds both through proposal authoring, candidate staging, independent review, and terminal result;
-this intentionally prevents Integration finalization during the full review. Terminal cleanup
+retry `integrate complete` after Evolution finishes. Terminal cleanup
 releases the lease before the write lock. The command-level filesystem lock remains outermost, and
 the short `evolution-state` Registry lock is acquired only inside it.
 
@@ -83,7 +92,7 @@ weaken the acceptance checks used for its own review.
 
 ## Apply The Accepted Update
 
-There is no E2. A passing proposal applies automatically after E1. Validate intended files before
+A passing proposal applies automatically. Validate intended files before
 applying the update. Apply the complete candidate through a file-set transaction: back up affected
 files in the external recovery journal, replace each changed file atomically in its own directory,
 and rollback the original file set if any operation or terminal-state write fails. Temporary
@@ -98,8 +107,9 @@ Record one terminal row in `state/evolution/results.tsv` with timestamp, proposa
 Change ids, score, status, eval mode, and note. Allowed statuses are `keep`, `rejected`, and `noop`.
 Update the evaluated id set and clear pending only after the terminal result is durable.
 
-Before recording any terminal result, require current non-state Harness content to match the
-pre-review digest in the Evolution lease. `keep` and `rejected` require a staged candidate and an
+Concurrent edits to the project Wiki or other Harness content prevent `keep`. Preserve those edits
+and finish with `rejected` for a staged candidate or `noop` if none exists. When review is available,
+`keep` and `rejected` require a staged candidate and an
 independent report bound to its exact candidate digest; only `keep` applies it. `noop` requires no
 candidate and a null candidate digest. A kept result increments `manifest.skill_revision`.
 
@@ -110,7 +120,7 @@ direct links. Review retained, merged, removed, and archived knowledge. Expand t
 Catalog, complete rule source, or wider source analysis only when evidence reveals cross-owner
 duplication, broad drift, a global rule conflict, or structural change.
 
-When broad source analysis is useful, E1 may accept the complete four-file analysis bundle as
+When broad source analysis is useful, Evolution may accept the complete four-file analysis bundle as
 evidence. It still applies only the Create/Replace/Merge/Retire entries explicitly named in
 `creation-delta.json`; profile, architecture, and audit are not installed into `state/analysis` and
 do not invoke the project Wiki renderer. An explicit semantic audit remains read-only.

@@ -192,7 +192,7 @@ Change.
 
 Before business source exists, the profile is `bootstrap_only` with empty modules, commands,
 services, bridges, and evidence-backed facts. Unknowns name the unconfirmed purpose, stack,
-application type, and first acceptance. After the bootstrap Change lands, migrate or a later E1
+application type, and first acceptance. After the bootstrap Change lands, migrate or a later Evolution
 Evolution can build a complete profile from current implementation evidence.
 
 ## Verification

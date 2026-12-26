@@ -187,6 +187,15 @@ try {
             $created.Add($entry.Value)
         }
     }
+    $hookHost = Get-Command python,python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $hookReport = @()
+    if ($hookHost) {
+        $report = & $hookHost.Source -B (Join-Path $canonical "scripts/ecl_stop.py") --register $root
+        if ($LASTEXITCODE -ne 0) { throw "Project Stop hook registration failed" }
+        $hookReport = @(ConvertFrom-Json -InputObject $report | ForEach-Object { $_ })
+    } else {
+        $hookReport = @("Python unavailable. Reconnect with Python to register Stop hooks.")
+    }
 } catch {
     for ($index = $created.Count - 1; $index -ge 0; $index--) {
         try {
@@ -198,5 +207,5 @@ try {
     throw
 }
 
-[ordered]@{ ok = $true; action = "attached"; skill = $canonical; links = $result } |
+[ordered]@{ ok = $true; action = "attached"; hooks = $hookReport; skill = $canonical; links = $result } |
     ConvertTo-Json -Depth 5

@@ -715,7 +715,6 @@ class HarnessCliTests(unittest.TestCase):
             "check",
             "--claim-owner",
             "independent-judge",
-            "--e1-confirmed",
         )
         proposal = skill_root / "state" / "evolution" / "proposals" / "accepted-knowledge.md"
         proposal.write_text(
@@ -1468,6 +1467,143 @@ class HarnessCliTests(unittest.TestCase):
                 )
                 self.assertTrue(rejected["error"])
 
+    def stop_event(self, checkout: Path, agent: str, event: dict | str) -> dict | None:
+        hooks = importlib.import_module("harness_runtime.hooks")
+        config = json.loads((checkout / hooks.FILES[agent]).read_text(encoding="utf-8"))
+        if agent == "antigravity":
+            command = config[hooks.KEY]["Stop"][-1]["command"]
+        else:
+            command = config["hooks"]["Stop"][-1]["hooks"][-1]["command"]
+        self.assertTrue(command.endswith("--agent " + agent))
+        result = subprocess.run(command, shell=True, cwd=checkout, text=True, capture_output=True,
+                                input=event if isinstance(event, str) else json.dumps(event), timeout=15)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return json.loads(result.stdout) if result.stdout else None
+
+    def test_stop_registration_merge_isolation_and_missing_script(self):
+        project = self.create_git_project("hooks-local")
+        other = self.create_git_project("unrelated")
+        tracked = project / ".codex/hooks.json"
+        tracked.parent.mkdir()
+        custom = {"type": "command", "command": "echo /scripts/ecl_stop.py"}
+        tracked.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [custom]}]}, "other": 42}), encoding="utf-8")
+        self.git(project, "add", "-f", ".codex/hooks.json")
+        self.git(project, "commit", "-m", "keep local commands")
+        result = self.init_project(project, self.write_bundle(project, "hooks-local"))
+        skill = Path(result["skill_root"])
+        self.assertEqual([h["path"] for h in result["hooks"] if h["tracked"]], [str(tracked)])
+        data = json.loads(tracked.read_text(encoding="utf-8"))
+        self.assertEqual(data["other"], 42)
+        self.assertEqual(data["hooks"]["Stop"][0]["hooks"], [custom])
+        for name in [".agents/hooks.json", ".claude/settings.local.json"]:
+            self.assertEqual(self.git(project, "check-ignore", name), name)
+            self.assertFalse((other / name).exists())
+        self.assertFalse((other / ".codex/hooks.json").exists())
+        self.assertIsNone(self.stop_event(project, "codex", {"session_id": "short"}))
+        (project / ".claude/settings.local.json").unlink()
+        doctor = self.cli(project, "project", "doctor", expected=(1,))
+        self.assertIn("missing_or_stale_stop_hook", str(doctor))
+        self.cli(project, "project", "migrate")
+        self.assertEqual(json.loads(tracked.read_text(encoding="utf-8")), data)
+        self.assertEqual(self.cli(project, "project", "migrate", "--check")["hooks"], [])
+        (skill / "scripts/ecl_stop.py").unlink()
+        self.assertIsNone(self.stop_event(project, "claude", {"session_id": "gone"}))
+
+    def test_stop_resume_busy_stale_takeover_and_release(self):
+        project, skill, _ = self.prepare_evolution("lease-recovery")
+        evt = {"session_id": "independent-judge"}
+        self.assertIsNone(self.stop_event(project, "codex", "{"))
+        self.assertIsNone(self.stop_event(project, "codex", {**evt, "stop_hook_active": True}))
+        resume = self.stop_event(project, "claude", evt)
+        self.assertEqual(resume["decision"], "block")
+        self.assertIn("Resume", resume["reason"])
+        self.assertIsNone(self.stop_event(project, "codex", {"session_id": "busy"}))
+        owner = skill / "state/registry/locks/evolution-owner/owner.json"
+        lease = json.loads(owner.read_text(encoding="utf-8"))
+        self.assertIn("progress_at", lease)
+        lease["progress_at"] = "2000-01-01T00:00:00Z"
+        owner.write_text(json.dumps(lease), encoding="utf-8")
+        agy = {"conversationId": "Other_Session"}
+        for flag in ({"terminationReason": "ERROR"}, {"terminationReason": "USER_CANCELED"},
+                     {"continuationActive": True}, {"error": "failure"}):
+            self.assertIsNone(self.stop_event(project, "antigravity", {**agy, **flag}))
+        self.assertTrue((skill / "state/evolution/staging/accepted-knowledge").is_dir())
+        self.assertEqual(self.stop_event(project, "antigravity", agy)["decision"], "continue")
+        self.assertFalse(list((skill / "state/evolution/staging").iterdir()))
+        self.assertIsNone(self.stop_event(project, "claude", {"session_id": "other-session"}))
+        self.cli(project, "evolve", "release", "--owner", "independent-judge", expected=(2,))
+        self.assertTrue(self.cli(project, "evolve", "release", "--owner", "Other_Session")["pending"])
+        self.assertFalse(owner.exists())
+        self.assertFalse(self.runtime_transactions.writer_lock_path(skill).exists())
+        self.assertEqual(self.stop_event(project, "codex", evt)["decision"], "block")
+        self.assertTrue(self.cli(project, "evolve", "check", "--claim-owner", evt["session_id"])["resumed"])
+
+    def test_stop_migrate_legacy_approval_clauses_preserves_local_notes(self):
+        project, skill, _ = self.prepare_evolution("legacy-stop", stage=False)
+        self.cli(project, "evolve", "release", "--owner", "independent-judge")
+        pending = skill / "state/evolution/pending.json"
+        state = json.loads(pending.read_text(encoding="utf-8"))
+        state["required_flow"] = ["Ask for periodic Harness review approval (E1)"]
+        pending.write_text(json.dumps(state), encoding="utf-8")
+        workflow = skill / "references/workflows/evolve.md"
+        text = workflow.read_text(encoding="utf-8")
+        text = (text[:text.index("- On `change close`")]
+                + "- After E1 approval, run `evolve check --e1-confirmed --claim-owner <id>`.\n"
+                + text[text.index("- Create `creation-delta"):])
+        workflow.write_text(text + "\nProject-specific review note.\n", encoding="utf-8")
+        rules = skill / "references/rules/red_lines.yaml"
+        text = rules.read_text(encoding="utf-8").replace(
+            "Automatically claim one due five-Change batch. Review requires one exclusive Evolution lease,",
+            "Periodic Harness review requires E1 approval, one exclusive Evolution lease,",
+        ).replace("After claiming the batch, apply", "After E1 approval, apply")
+        rules.write_text(text.replace("Validate Periodic Harness Review", "Local Review Title"), encoding="utf-8")
+        self.cli(project, "project", "migrate")
+        for path in (pending, workflow, rules, rules.parent / "critical.md", rules.parent / "by-stage/evolve.md"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?i)E1")
+        self.assertIn("Local Review Title", (rules.parent / "critical.md").read_text(encoding="utf-8"))
+        self.assertIn("Project-specific review note.", workflow.read_text(encoding="utf-8"))
+        self.assertIn("evolution.due", workflow.read_text(encoding="utf-8"))
+        self.assertEqual(self.cli(project, "evolve", "check", "--claim-owner", "legacy")["owner"], "legacy")
+
+    def test_stop_worktree_wiki_drift_rejects_keep_allows_terminal_cleanup(self):
+        project = self.create_git_project("hook-wiki-drift")
+        skill = Path(self.init_project(project, self.write_bundle(project, "hook-wiki"))["skill_root"])
+        baseline = self.commit_routes(project)
+        lane = self.root / "worker"
+        self.git(project, "worktree", "add", "-b", "worker", str(lane), baseline)
+        self.assertEqual(len(self.run_connector(lane)["hooks"]), 3)
+        wiki = skill / "references/project_wiki/modules/job-processing.md"
+        for status in ("rejected", "noop"):
+            for i in range(5):
+                result = self.complete_evidence_change(project, f"{status}-{i}")
+            self.assertTrue(result["evolution"]["due"])
+            event = {"session_id": "worker"}
+            self.assertEqual(self.stop_event(lane, "claude", event)["decision"], "block")
+            self.assertIsNone(self.stop_event(project, "codex", {"session_id": "other"}))
+            args = ["--proposal-id", status, "--owner", "worker"]
+            (skill / f"state/evolution/proposals/{status}.md").write_text("Fixture proposal", encoding="utf-8")
+            if status == "rejected":
+                bundle = self.write_focused_evolution_bundle(skill, "drift")
+                self.cli(lane, "evolve", "stage", *args, "--analysis-bundle", str(bundle))
+                args.extend(["--candidate-id", status])
+            with wiki.open("a", encoding="utf-8") as stream:
+                stream.write(f"\nConcurrent edit during {status}.\n")
+            self.cli(project, "change", "reindex")
+            if status == "rejected":
+                keep = self.write_evolution_judge(skill, status)
+                error = self.cli(lane, "evolve", "mark-complete", *args, "--status", "keep",
+                                 "--judge-report", str(keep), expected=(2,))
+                self.assertIn("changed outside", error["error"])
+                judge = self.write_evolution_judge(skill, status, verdict="rejected", score=70)
+                args.extend(["--judge-report", str(judge)])
+            else:
+                args.append("--judge-unavailable")
+            result = self.cli(lane, "evolve", "mark-complete", *args, "--status", status)
+            self.assertEqual(result["status"], status)
+            self.assertIn(f"Concurrent edit during {status}", wiki.read_text(encoding="utf-8"))
+            self.assertFalse(self.runtime_transactions.writer_lock_path(skill).exists())
+            self.assertIsNone(self.stop_event(lane, "claude", event))
+
     def test_evolution_proposal_requires_only_non_empty_content(self) -> None:
         project, skill_root, bundle = self.prepare_evolution("short-evolution-proposal", stage=False)
         proposal = skill_root / "state" / "evolution" / "proposals" / "accepted-knowledge.md"
@@ -1879,7 +2015,7 @@ class HarnessCliTests(unittest.TestCase):
         self.assertTrue((skill_root / "references" / "runtime-modules.md").is_file())
         for index in range(1, 6):
             self.complete_non_git_change(project, f"independent-{index}")
-        self.cli(project, "evolve", "check", "--claim-owner", "independent-owner", "--e1-confirmed")
+        self.cli(project, "evolve", "check", "--claim-owner", "independent-owner")
         proposal = skill_root / "state" / "evolution" / "proposals" / "independent-refresh.md"
         proposal.write_text("# Independent Refresh\n\nPromote changed canonical evidence and retain the proven module and command boundaries.\n", encoding="utf-8")
         (project / "README.md").write_text("# Independent\n\nAccept jobs, coordinate execution, and expose results.\n", encoding="utf-8")
@@ -4682,7 +4818,6 @@ class HarnessCliTests(unittest.TestCase):
             "check",
             "--claim-owner",
             "independent-judge",
-            "--e1-confirmed",
         )
         self.assertEqual(len(claimed["eligible_unevaluated"]), 5)
         self.complete_non_git_change(project, "change-6")
@@ -6149,7 +6284,6 @@ class HarnessCliTests(unittest.TestCase):
             "check",
             "--claim-owner",
             "independent-judge",
-            "--e1-confirmed",
         )
         self.assertEqual(retry["owner"], "independent-judge")
         before = self.runtime_evolution.harness_content_fingerprint(skill_root)
@@ -6419,7 +6553,6 @@ class HarnessCliTests(unittest.TestCase):
             "check",
             "--claim-owner",
             "independent-judge",
-            "--e1-confirmed",
         )
         reused_proposal = self.cli(project, *arguments)
         self.assertEqual(reused_proposal["status"], "noop")

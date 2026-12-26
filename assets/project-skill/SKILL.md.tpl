@@ -9,9 +9,8 @@ Use this project Harness when the current project id is `{{PROJECT_ID}}`. Its co
 `{{MODE}}`.
 
 A Change is one recorded and validated unit of work. The coordination Registry stores shared
-worktree facts, and a Lane is one parallel work lane. E1 is the user approval checkpoint that
-starts a periodic Harness review. I2 is the user approval to land an independently reviewed
-Integration candidate. Both identifiers remain in commands and persisted state.
+worktree facts, and a Lane is one parallel work lane. I2 is the user approval to land an independently reviewed
+Integration candidate.
 
 ## Start
 
@@ -53,8 +52,8 @@ model, update the Markdown directly in the current Structured Change, and let `c
 `kind: current` only for integrated product behavior or current Harness-process facts. Keep an
 unintegrated product claim in Change evidence or a target/in-progress document; after landing, a
 Structured Change may promote it to current. Use
-`references/analysis-contract.md` only for a semantic audit or broad E1 analysis. Migration upgrades
-Runtime/schema/templates and does not regenerate project knowledge. E1 follows
+`references/analysis-contract.md` only for a semantic audit or broad Evolution analysis. Migration upgrades
+Runtime/schema/templates and does not regenerate project knowledge. Evolution follows
 `references/workflows/evolve.md`; Agent review expands scope when catalog neighbors reveal an
 overlap, while Runtime only validates metadata, links, content digests, and exact conflicts. Use
 `references/bootstrap/project.md` only for an approved empty-project bootstrap Change. Read
@@ -67,7 +66,7 @@ or run that Git workflow.
 
 Rerun preflight after material path, contract, or Git integration-base changes, before closing multi-Lane
 Structured work, and before Integration. Run knowledge scan/check only for suspected source changes, a
-related source-change signal, audit, migration, or E1; these commands report evidence and never
+related source-change signal, audit, migration, or Evolution; these commands report evidence and never
 rewrite project knowledge.
 
 ## Stage Route
@@ -104,14 +103,16 @@ parallel work Lanes but do not replace implemented behavior or the accepted spec
 Integration applies selected exact completion ranges. The user gives integration approval (I2)
 only after aggregate validation and independent review of the exact candidate commit.
 
-Every fifth eligible Change creates a fixed set of Change IDs for periodic Harness review (E1).
+When `change close` returns `evolution.due`, finish the handoff and immediately follow
+`references/workflows/evolve.md` for one five-Change batch without asking the user.
+Any session, including a worker, may claim. The project Stop hook is a fallback.
 Start from those Changes and related owners; widen review only when evidence shows broader drift,
 duplication, rule conflict, or structural change. Search related knowledge owners before creating a
 document and explain why Merge or Replace is not appropriate. Both focused and complete-analysis
-E1 bundles apply only artifacts explicitly named by `creation-delta.json`; Evolution never reruns
+Evolution bundles apply only artifacts explicitly named by `creation-delta.json`; Evolution never reruns
 the initialization renderer. Apply a staged
 Evolution candidate only when an independent review tied to its content digest and the required
-validation satisfy `references/audit-rubric.json`; there is no E2.
+validation satisfy `references/audit-rubric.json`.
 
 After canonical landing, the same task directly synchronizes affected current Markdown and runs
 `change reindex`. Unlanded product behavior stays in Change evidence or `target/in_progress`.

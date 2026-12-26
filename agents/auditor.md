@@ -9,7 +9,7 @@ Audit behavior, evidence quality, and ownership.
 Read the target project, applicable instructions, current project Harness, profile evidence, Change
 INDEX/summaries, Registry, and configured project gates. Return `<analysis-bundle>/audit.json` plus
 a human-readable summary. Initialization stores the accepted analysis in `state/analysis/`.
-Migration preserves it, broad E1 uses it only as evidence, and read-only audit creates no project
+Migration preserves it, broad Evolution uses it only as evidence, and read-only audit creates no project
 Harness or repository file.
 
 ## Weighted Core Dimensions
@@ -97,7 +97,7 @@ Check:
 - Only unique completed, validated, evidence-complete Changes count; Integration/Evolution/small
   work is excluded.
 - Five unevaluated Changes create one pending window; later Changes queue for the next window.
-- E1 precedes one atomic owner claim; there is no E2.
+- One automatic claim precedes staging.
 - Proposal precedes mutation and classifies Promote/Retain/Merge/Retire/Archive-only.
 - Unintegrated implementation facts cannot become stable project truth.
 - Independent score is at least 80, no hard issue exists, and declared Harness/project tests pass.
@@ -128,7 +128,7 @@ The reviewer must not author the proposal. Score out of 100:
 
 Hard issues include unsupported durable facts, generic advice without project evidence, weakened
 project gates, secret/path leakage, duplicate current owners, append-only rule growth that ignores
-merge/retire, mutation before E1, hidden E2, unavailable independent review claimed as keep, or
+merge/retire, mutation before claim, unavailable independent review claimed as keep, or
 publication that can lose Registry/Change state.
 
 `keep` requires score >= 80, no hard issue, and all validation. A staged candidate that does not
@@ -140,7 +140,7 @@ Use Runtime output for broken links, invalid metadata, missing sources and sourc
 schema/document fingerprint drift. Independently review duplicate meaning, archive narrative,
 roadmap/current-state conflicts, current/target classification, Owner quality, line pressure, and
 archive density; do not present keyword matches as semantic proof. Every finding names severity,
-owner, location, reason, repair, projection, and validation. E1 classifies each reviewed finding as
+owner, location, reason, repair, projection, and validation. Evolution classifies each reviewed finding as
 Promote, Retain, Merge, Retire, or Archive-only. Numeric `before` and `after` observations are
 optional when useful; warnings never authorize automatic deletion.
 

@@ -15,9 +15,8 @@ links, coordination Registry records, commit identity, exclusive locks, and cras
 transactions.
 
 A Change is one recorded and validated unit of work. The coordination Registry stores shared
-worktree facts, and a Lane is one parallel work lane. E1 is the user approval checkpoint that
-starts a periodic Harness review. I2 is the user approval to land an independently reviewed
-Integration candidate. Both identifiers remain in commands and persisted state.
+worktree facts, and a Lane is one parallel work lane. I2 is the user approval to land an independently reviewed
+Integration candidate.
 
 ## Choose The Operation
 
@@ -51,7 +50,7 @@ Select adapters from `references/adapters/` using manifests and source evidence.
 `configured`, `candidate`, or `executed`. Record variable names and sensitivity, never secret
 values.
 
-### 2. Produce The Agent-Reviewed Bundle For Init, Audit, Or Broad E1 Analysis
+### 2. Produce The Agent-Reviewed Bundle For Init, Audit, Or Broad Evolution Analysis
 
 The analysis bundle contains:
 
@@ -81,7 +80,7 @@ purpose, stack, application type, constraints, and acceptance before business sc
 ### 4. Apply The Validated Update
 
 `CHECKPOINT H1`: before `init` or `migrate`, show the resolved project root, stable project id or
-new identity, semantic completion status, managed route/link changes, executable artifacts, and
+new identity, semantic completion status, managed routes, links, project Stop hooks, executable artifacts, and
 validation plan. Apply the update only after the user confirms these material effects.
 
 Use the public runtime rather than hand-writing identity, links, Registry state, or indexes:
@@ -113,6 +112,8 @@ Apply `references/validation.md`. Verify structure, frontmatter, links, coordina
 identity, knowledge citations/indexes, rule views, stage contracts, project commands, and failure
 recovery. Report the project Harness path, links, mode, recorded Git integration base, knowledge
 produced, command evidence, unknowns, existing failures, and the next Change or repair action.
+List every changed hook configuration marked `tracked: true` in the init, migration, or connector
+result. Project-local hooks can require host trust. Never edit global settings to enable them.
 
 ## Project Harness Contract
 
@@ -123,7 +124,7 @@ The project Harness owns:
   L1/L2/L3 current, target, decision, and guide documents;
 - Change active/parking/archive evidence and generated `INDEX.json`;
 - parallel work Lane, path, contract, Git integration base, Integration, and lock records;
-- evidence and results for the periodic Harness review (E1), including recoverable transactions;
+- evidence and results for the periodic Harness review, including recoverable transactions;
 - project-specific workflows, templates, checks, environment guidance, and reference-source maps.
 
 Every worktree reads the same physical directory. Compact managed blocks in `AGENTS.md` and
@@ -153,7 +154,7 @@ integration base does not block a parallel work Lane.
 | Audit dimensions, weights, and acceptance checks | `references/audit-rubric.json` |
 | Parallel work Lanes, coordination Registry, contracts, exact commit ranges, integration approval (I2) | `references/coordination-and-integration.md` |
 | Locate, create, recover, attach, detach, or remove a Git worktree | `references/project-skill-architecture.md`, `references/coordination-and-integration.md` |
-| Five-Change trigger, periodic Harness review (E1), independent reviewer, accepted update | `references/evolution.md` |
+| Five-Change trigger, periodic Harness review, independent reviewer, accepted update | `references/evolution.md` |
 | Existing project Harness update | `references/migration.md` |
 | Runtime maintenance or traceback diagnosis | `references/runtime-modules.md` |
 | Project identity, links, directory ownership | `references/project-skill-architecture.md` |
@@ -161,8 +162,7 @@ integration base does not block a parallel work Lane.
 ## Checkpoints And Failures
 
 - `CHECKPOINT H1`: confirm project identity and update effects before `init` or `migrate`.
-- `CHECKPOINT E1`: obtain user approval to start periodic Harness review before acquiring the
-  exclusive Evolution lease or staging changes.
+- Automatically claim one due batch after Change close. Use the project Stop hook for recovery.
 - `CHECKPOINT I2`: obtain integration approval only after an Integration candidate, aggregate
   validation, and independent review bound to the exact candidate commit are ready.
 - A link collision leaves existing content unchanged and reports the exact path.

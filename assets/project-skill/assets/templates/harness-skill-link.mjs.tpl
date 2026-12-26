@@ -139,6 +139,7 @@ if (
 }
 ensureLocalSkillExcludes(common);
 const result = {};
+let hooks = ["Python unavailable. Reconnect with Python to register Stop hooks."];
 const created = [];
 try {
   for (const [name, link] of Object.entries(links)) {
@@ -146,10 +147,18 @@ try {
     result[name] = { path: link, status };
     if (status === "attached") created.push(link);
   }
+  for (const host of process.platform === "win32" ? ["python", "python3"] : ["python3", "python"]) {
+    try {
+      hooks = JSON.parse(execFileSync(host, ["-B", path.join(canonical, "scripts/ecl_stop.py"), "--register", root], { encoding: "utf8" }));
+      break;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
 } catch (error) {
   for (const link of created.reverse()) {
     try { fs.unlinkSync(link); } catch { /* Preserve the original connector error. */ }
   }
   throw error;
 }
-process.stdout.write(`${JSON.stringify({ ok: true, action: "attached", skill: canonical, links: result }, null, 2)}\n`);
+process.stdout.write(`${JSON.stringify({ ok: true, action: "attached", hooks, skill: canonical, links: result }, null, 2)}\n`);

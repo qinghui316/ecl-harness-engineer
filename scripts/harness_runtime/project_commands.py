@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import runtime_upgrade, worktree_location as location
+from . import hooks, runtime_upgrade, worktree_location as location
 from .analysis import load_analysis_bundle
 from .changes import contract_record_path, ecl_integrity_findings, rebuild_change_index
 from .core import HarnessError, MANIFEST_SCHEMA_VERSION, SCHEMA_VERSION, atomic_write_json, atomic_write_text, git, git_baseline_relation, git_value, is_within, read_json, remove_owned_tree, run, safe_relative, stable_hash, utc_now
@@ -73,6 +73,7 @@ def project_init(args: argparse.Namespace) -> dict[str, Any]:
             "status": "initialized" if profile.get("analysis_status") == "complete" else "bootstrapped",
             "semantic_complete": profile.get("analysis_status") == "complete",
             "skill_root": str(skill_root), "project_id": context["project_id"],
+            "hooks": hooks.install(context, route_snapshots),
             "mode": context["mode"], "runtime_links": links, "routes": routes, **installed,
         }
     except Exception as exc:
@@ -337,6 +338,7 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
     if not portable_upgrade:
         root = require_skill(context, args)
     report = migration_preview(context, root, existing_manifest, args)
+    report["hooks"] = hooks.configure(context, worktree_roots(context), dry_run=True)
     if args.check:
         return report
     if report["blockers"]:
@@ -353,6 +355,7 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
     manifest_path = root / "state" / "manifest.json"
     snapshot_paths = [
         manifest_path,
+        root / "state/evolution/pending.json",
         root / "state" / "changes" / "INDEX.json",
         *sorted(registry_root(root).rglob("*.json")),
     ]
@@ -378,6 +381,7 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
         replacements, _, _ = route_replacements(context)
         sync_project_route_templates(candidate, replacements)
         runtime_upgrade.sync_integration_templates(candidate)
+        runtime_upgrade.sync_evolution(candidate)
         runtime_baseline = runtime_upgrade.inventory(candidate, launchers)
         fingerprint_snapshot = SourceFingerprintSnapshot(context)
         legacy_conversion = convert_legacy_knowledge_index(candidate, context)
@@ -409,6 +413,11 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
         created_links.extend(new_links)
         if git_mode_transition:
             routes, route_snapshots = ensure_all_project_routes(context, root)
+        applied["hooks"] = hooks.install(context, route_snapshots)
+        pending = root / "state/evolution/pending.json"
+        if pending.exists():
+            from .changes import EVOLUTION_FLOW
+            atomic_write_json(pending, {**read_json(pending), "required_flow": EVOLUTION_FLOW})
         lifecycle_changed = normalize_portable_state(root, context)
         if state_rebind or lifecycle_changed:
             rebuild_change_index(root)
@@ -575,6 +584,7 @@ def project_doctor_internal(args: argparse.Namespace) -> dict[str, Any]:
     manifest = read_json(root / "state" / "manifest.json", {})
     findings = []
     repaired_routes = None
+    repaired_hooks = []
     initialized_paths: list[str] = []
     rebind = getattr(args, "rebind_integration", None)
     if rebind:
@@ -598,7 +608,19 @@ def project_doctor_internal(args: argparse.Namespace) -> dict[str, Any]:
         if "state/changes/INDEX.json" in initialized_paths and records(registry_root(root) / "changes"):
             rebuild_change_index(root)
         ensure_runtime_links(context, args, root)
-        repaired_routes, _ = ensure_all_project_routes(context, root)
+        repaired_routes, snapshots = ensure_all_project_routes(context, root)
+        try:
+            repaired_hooks = hooks.install(context, snapshots)
+        except Exception:
+            restore_route_snapshots(snapshots)
+            raise
+    if not (root / "scripts/ecl_stop.py").is_file():
+        findings.append({"type": "missing_stop_launcher", "repair": "Run project migrate."})
+    try:
+        for entry in hooks.configure(context, worktree_roots(context), dry_run=True):
+            findings.append({"type": "missing_or_stale_stop_hook", **entry})
+    except HarnessError as exc:
+        findings.append({"type": "invalid_stop_hook", "detail": str(exc)})
     state_ready = local_state_initialized(root)
     if not state_ready:
         findings.append({"type": "local_state_uninitialized"})
@@ -724,6 +746,7 @@ def project_doctor_internal(args: argparse.Namespace) -> dict[str, Any]:
         "runtime_links": [],
         "worktree_locations": locations,
         "repaired_routes": repaired_routes,
+        "repaired_hooks": repaired_hooks,
         "local_state": {
             "initialized": state_ready,
             "created": initialized_paths,

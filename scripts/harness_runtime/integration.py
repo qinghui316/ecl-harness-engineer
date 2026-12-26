@@ -440,7 +440,10 @@ def remove_integration_worktree(context: dict, skill: Path, record: dict, args: 
         if junctions:
             relative = [item.relative_to(path).as_posix() for item in junctions]
             raise HarnessError("Integration worktree still contains directory junctions: " + ", ".join(relative))
-        if git(path, "status", "--porcelain", "--ignored", "-uall").stdout:
+        from .hooks import pristine_hook
+        status = git(path, "status", "--porcelain", "--ignored", "-uall", "-z").stdout
+        if any(row and not (row.startswith("!! ") and pristine_hook(path, skill.name, row[3:]))
+               for row in status.split("\0")):
             raise HarnessError("Integration contains changes or ignored files. Inspect them before retrying cleanup.")
         location.resolve(context, skill, record, args)
         if location.branch_tip(context, branch) != head:

@@ -7,7 +7,7 @@ project Harness. Migration preserves project knowledge and mutable Change, Regis
 and Evolution state. It is not a project-analysis or knowledge-refresh command.
 
 Use a normal Structured Change for current, target, decision, guide, workflow, or project-rule
-content. Use E1 for cross-Change knowledge and rule improvement. Use `project init` only when no
+content. Use Evolution for cross-Change knowledge and rule improvement. Use `project init` only when no
 project Harness exists.
 
 ## Inputs
@@ -40,6 +40,19 @@ digest and actual Git registration, independent of the current preference. Verif
 preflight and persist a local binding on first mutating use. Preserve terminal history. Resolve
 missing registrations and interrupted landing/cleanup before an upgrade. Finish active external
 Integrations using a compatible Runtime before any downgrade.
+
+## Project Stop Hooks
+
+Migration updates the automatic claim instructions, pending flow, affected rules, and generated
+views while retaining project notes. It merges the ECL Stop entry into `.codex/hooks.json`,
+`.claude/settings.local.json`, and `.agents/hooks.json` in existing checkouts. New files use
+Git common local excludes. Report any changed tracked configuration. No user settings are needed.
+
+For future worktrees, `project doctor` reports legacy connectors. Preserve any custom connector
+extensions. For stock connectors use explicit `project doctor --repair-links` on the intended
+branch and include the refreshed connectors when sharing that branch. An older branch can
+register hooks after attaching by running `python <skill-dir>/scripts/ecl_stop.py --register .`
+in its checkout.
 
 ## Preserved State
 

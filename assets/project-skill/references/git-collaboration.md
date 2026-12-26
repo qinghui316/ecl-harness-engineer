@@ -115,7 +115,7 @@ them as independent prose.
 
 Use the physical project Skill root for checkout, pull, merge, and commit. Same-machine business
 worktrees share this one inner Git worktree. Do not overlap project Skill Git merge/pull with
-migrate, application of an accepted E1 candidate, or another content transaction. If stable content
+migrate, application of an accepted Evolution candidate, or another content transaction. If stable content
 changes while a local Change is active, review the diff and rerun relevant preflight before
 continuing.
 

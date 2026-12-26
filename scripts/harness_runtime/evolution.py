@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -51,16 +52,21 @@ def candidate_binding_fingerprint(content_fingerprint: str, source_snapshot_dige
         f"{content_fingerprint}\0{source_snapshot_digest}".encode("ascii")
     ).hexdigest()
 
+def session_id(value: str) -> str:
+    # Session IDs are opaque. Slugifying them could conflate two concurrent owners.
+    if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]*", value):
+        raise HarnessError("Invalid Evolution session id.")
+    canonical_id(value, "Evolution owner id")
+    return value
+
+
 def evolution_owner_record(skill_root: Path) -> dict[str, Any]:
-    return read_json(
-        skill_root / "state" / "registry" / "locks" / "evolution-owner" / "owner.json",
-        {},
-    )
+    return read_json(owner_file(skill_root), {})
 
 def require_evolution_owner(skill_root: Path, owner_id: str | None = None) -> dict[str, Any]:
     owner = evolution_owner_record(skill_root)
     if not owner:
-        raise HarnessError("Evolution requires an active exclusive lease after E1 approval.")
+        raise HarnessError("Evolution requires an active exclusive lease for the pending batch.")
     if owner_id and owner.get("owner") != owner_id:
         raise HarnessError("Evolution lease-holder ID does not match the active lease.")
     writer = read_json(writer_lock_path(skill_root) / "owner.json", {})
@@ -182,7 +188,7 @@ def verify_candidate_integrity(
 def evolve_stage(args: argparse.Namespace) -> dict[str, Any]:
     context = project_context(Path(args.project_root))
     skill_root = require_skill(context, args)
-    owner_id = canonical_id(args.owner, "Evolution owner id")
+    owner_id = session_id(args.owner)
     owner = require_evolution_owner(skill_root, owner_id)
     proposal_id = canonical_id(args.proposal_id, "Evolution proposal id")
     proposal = skill_root / "state" / "evolution" / "proposals" / f"{proposal_id}.md"
@@ -248,6 +254,7 @@ def evolve_stage(args: argparse.Namespace) -> dict[str, Any]:
             "created_at": utc_now(),
         },
     )
+    atomic_write_json(owner_file(skill_root), {**owner, "progress_at": utc_now()})
     changed_paths = list(installed.get("artifacts", {}).get("applied", []))
     if "references/rules/red_lines.yaml" in changed_paths:
         changed_paths.extend(["references/rules/critical.md", "references/rules/by-stage"])
@@ -264,41 +271,85 @@ def evolve_stage(args: argparse.Namespace) -> dict[str, Any]:
         **installed,
     }
 
-@guard_project_skill
-def evolve_check(args: argparse.Namespace) -> dict[str, Any]:
-    context = project_context(Path(args.project_root))
-    skill_root = require_skill(context, args)
-    result = evolve_check_internal(skill_root)
-    if args.claim_owner:
-        owner_id = canonical_id(args.claim_owner, "Evolution owner id")
-        if not args.e1_confirmed:
-            raise HarnessError("Acquiring the Evolution lease requires explicit --e1-confirmed approval.")
+LEASE_TIMEOUT = timedelta(hours=2)
+
+
+def owner_file(root: Path) -> Path:
+    return root / "state/registry/locks/evolution-owner/owner.json"
+
+
+def release_lease(root: Path, owner_id: str) -> None:
+    """Called under the publication and evolution-state locks. Leave the batch pending."""
+    require_evolution_owner(root, owner_id)
+    staging = root / "state/evolution/staging"
+    if is_link_like(staging):
+        raise HarnessError("Refusing linked Evolution staging.")
+    if staging.exists():
+        for item in staging.iterdir():
+            remove_owned_tree(item, staging, "Evolution candidate")
+    lease = owner_file(root).parent
+    remove_owned_tree(lease, lease.parent, "Evolution lease")
+    release_writer(root, "evolution", owner_id)
+
+
+def claim_batch(root: Path, owner_id: str, *, from_stop: bool = False) -> dict[str, Any]:
+    """The CLI and Stop use the same serialized lease transition."""
+    with short_registry_lock(root, "evolution-state", timeout_seconds=0 if from_stop else 10):
+        path = owner_file(root)
+        owner = evolution_owner_record(root)
+        if owner and owner["owner"] != owner_id:
+            last = owner.get("progress_at") or owner["claimed_at"]
+            if datetime.now(timezone.utc) - datetime.fromisoformat(last.replace("Z", "+00:00")) < LEASE_TIMEOUT:
+                raise HarnessError("Another process already holds the exclusive Evolution lease.")
+        result = evolve_check_locked(root)
         if not result["pending"]:
             raise HarnessError("Evolution is not pending.")
-        owner = skill_root / "state" / "registry" / "locks" / "evolution-owner"
-        existing_owner = read_json(owner / "owner.json", {})
-        if existing_owner:
-            if existing_owner.get("owner") != owner_id:
-                raise HarnessError("Another process already holds the exclusive Evolution lease.")
-            require_evolution_owner(skill_root, owner_id)
-            result["owner"] = owner_id
-            result["proposal_path"] = str(skill_root / "state" / "evolution" / "proposals")
-            return result
-        acquire_writer(skill_root, "evolution", owner_id)
-        try:
-            owner.mkdir()
-        except FileExistsError as exc:
-            release_writer(skill_root, "evolution", owner_id)
-            raise HarnessError("Another process already holds the exclusive Evolution lease.") from exc
-        atomic_write_json(owner / "owner.json", {
-            "owner": owner_id,
-            "claimed_at": utc_now(),
-            "base_fingerprint": harness_content_fingerprint(skill_root),
-            "pending_change_ids": result["eligible_unevaluated"],
-        })
-        result["owner"] = owner_id
-        result["proposal_path"] = str(skill_root / "state" / "evolution" / "proposals")
-    return result
+        if owner and owner["owner"] != owner_id:
+            release_lease(root, owner["owner"])
+            owner = {}
+        if owner:
+            require_evolution_owner(root, owner_id)
+            if owner["pending_change_ids"] != result["eligible_unevaluated"]:
+                raise HarnessError("Recover the completed batch before claiming another.")
+            # A Stop notification alone is not progress.
+            if not from_stop:
+                atomic_write_json(path, {**owner, "progress_at": utc_now()})
+        else:
+            fingerprint = harness_content_fingerprint(root)
+            acquire_writer(root, "evolution", owner_id)
+            try:
+                path.parent.mkdir()
+                try:
+                    atomic_write_json(path, {
+                        "owner": owner_id, "claimed_at": utc_now(), "base_fingerprint": fingerprint,
+                        "pending_change_ids": result["eligible_unevaluated"],
+                    })
+                except Exception:
+                    path.parent.rmdir()
+                    raise
+            except Exception:
+                release_writer(root, "evolution", owner_id)
+                raise
+        return {**result, "owner": owner_id, "resumed": bool(owner),
+                "proposal_path": str(root / "state/evolution/proposals")}
+
+
+@guard_project_skill
+def evolve_check(args: argparse.Namespace) -> dict[str, Any]:
+    root = require_skill(project_context(Path(args.project_root)), args)
+    if args.claim_owner:
+        return claim_batch(root, session_id(args.claim_owner))
+    return evolve_check_internal(root)
+
+
+@guard_project_skill
+def evolve_release(args: argparse.Namespace) -> dict[str, Any]:
+    root = require_skill(project_context(Path(args.project_root)), args)
+    owner = session_id(args.owner)
+    with short_registry_lock(root, "evolution-state"):
+        release_lease(root, owner)
+        return {"status": "released", "owner": owner, "pending": evolve_check_locked(root)["pending"]}
+
 
 def evolution_judge_report(
     report_path: str,
@@ -308,7 +359,8 @@ def evolution_judge_report(
 ) -> dict[str, Any]:
     try:
         return validate_evolution_judge(
-            report_path, proposal_id, owner_id, candidate_fingerprint, canonical_id,
+            report_path, proposal_id, canonical_id(owner_id, "Evolution owner id"),
+            candidate_fingerprint, canonical_id,
         )
     except ValueError as exc:
         raise HarnessError(str(exc)) from exc
@@ -318,7 +370,7 @@ def evolve_mark_complete(args: argparse.Namespace) -> dict[str, Any]:
     context = project_context(Path(args.project_root))
     skill_root = require_skill(context, args)
     proposal_id = canonical_id(args.proposal_id, "Evolution proposal id")
-    owner_id = canonical_id(args.owner, "Evolution owner id")
+    owner_id = session_id(args.owner)
     with short_registry_lock(skill_root, "evolution-state"):
         state_path = skill_root / "state" / "evolution" / "state.json"
         pending_path = skill_root / "state" / "evolution" / "pending.json"
@@ -369,8 +421,7 @@ def evolve_mark_complete(args: argparse.Namespace) -> dict[str, Any]:
         proposal = skill_root / "state" / "evolution" / "proposals" / f"{proposal_id}.md"
         require_evolution_proposal(proposal)
         base_fingerprint = owner.get("base_fingerprint")
-        current_fingerprint = harness_content_fingerprint(skill_root)
-        if current_fingerprint != base_fingerprint:
+        if args.status == "keep" and harness_content_fingerprint(skill_root) != base_fingerprint:
             raise HarnessError("Current Harness changed outside the staged Evolution candidate.")
 
         candidate: Path | None = None

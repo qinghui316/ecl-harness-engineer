@@ -119,7 +119,8 @@ reference-relative source files, and connect those facts to target L2/L3 maps. D
 Keep repository integration bounded:
 
 - managed route blocks in `AGENTS.md` and `CLAUDE.md`;
-- one selected `scripts/harness-skill-link.*` connector;
+- host connectors in `scripts/harness-skill-link.*` that register Stop in each attached worktree;
+- project-only Stop entries for Codex, Claude Code, and Antigravity (see `references/evolution.md`);
 - local Git common exclude entries;
 - normal business code, tests, CI, and documents created only through accepted Changes.
 
@@ -142,8 +143,9 @@ therefore one inner Git working tree.
 
 Initialization and migration apply Harness updates through the existing recoverable content
 transaction. Preserve all pre-existing routes and collisions. A single-Lane-to-Git transition may
-install the newly required multi-Lane routes; otherwise only explicit route repair changes tracked
-business-project files. Remove only links created by the failed operation.
+install the newly required multi-Lane routes. Preserve tracked routes until explicit repair.
+If a hook configuration is tracked, merge the ECL entry and report the path. Remove only links
+created by the failed operation.
 
 Migration keeps the opaque project ID, removes obsolete machine fields, normalizes parallel work
 Lane assignments and Integration paths, upgrades Runtime/schema/templates, and preserves

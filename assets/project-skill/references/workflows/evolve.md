@@ -21,7 +21,18 @@ conflict, or structural change. Runtime never decides this scope from keywords o
 
 ## Deterministic Commands
 
-- After E1 approval, run `evolve check --e1-confirmed --claim-owner <id>`.
+- On `change close` with `evolution.due`, finish handoff and immediately run
+  `evolve check --claim-owner <session-id>`. Use your host session ID (e.g. CODEX_THREAD_ID)
+  or a stable session-specific identifier when the host does not expose one. No approval is needed.
+  A Stop continuation already holds this lease. Reuse the owner in its message.
+- Use the project Skill's `scripts/harness_cli.py` with `--project-root <checkout>` on each command.
+  Work on only the claimed five changes. On resume, inspect existing staging before writing.
+  Write a nonempty `state/evolution/proposals/<id>.md` under the Skill even for noop.
+- A busy writer leaves the batch pending. A different session can reclaim after two hours
+  without progress. A successful stage or explicit claim by the owner renews the lease.
+  Reclaim discards stale staging. For manual recovery, check `evolve status` and run
+  `evolve release --owner <current-owner>`. The same batch remains pending.
+  Retry `integrate complete` once Evolution releases the shared writer.
 - Create `creation-delta.json` with `mode: evolution-focused` and declared artifacts. When broad
   project analysis is required, provide the complete four control files; only its explicit creation
   delta can modify the candidate.
@@ -55,12 +66,15 @@ integrity and review binding, but never applies it; later source drift does not 
 rejection. `noop` requires no candidate. Every terminal path records evaluated IDs, clears pending
 and staging, and releases the Evolution lease and write lock.
 
+Concurrent knowledge edits block keep. Finish as rejected with a bound review, or noop only
+without a candidate. Do not overwrite the concurrent edits. Stop after one batch.
+
 On transaction failure, restore current content and persisted Evolution state while retaining the
 lease, write-lock record, and candidate for diagnosis and retry.
 
 ## Stop And Escalate
 
-Stop on missing E1, write-lock collision, unsupported durable fact, candidate tampering, blocking
+Stop on write-lock collision, unsupported durable fact, candidate tampering, blocking
 issue, or failed required validation. Never hide a staged candidate behind `noop`.
 
 ## Rules

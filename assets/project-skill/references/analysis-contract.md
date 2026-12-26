@@ -1,6 +1,6 @@
 # Project Analysis And Evolution Bundle Contract
 
-Use this contract during read-only semantic audit, project initialization, and accepted E1 when
+Use this contract during read-only semantic audit, project initialization, and accepted Evolution when
 wider project analysis is justified. Existing-project migration does not read analysis bundles or
 regenerate knowledge. Ordinary project Harness documents are edited directly inside a Structured
 Change. Agent judgment analyzes semantics; Runtime validates bundle structure, explicit artifacts,
@@ -17,9 +17,9 @@ command, and search similarity is not an L3 fact.
 Never read or persist secret values. Local evidence is a project-relative existing path. External
 evidence may use `https:`, `user:`, `contract:`, or `registry:` identifiers.
 
-## Focused E1 Bundle
+## Focused Evolution Bundle
 
-During accepted E1, when accumulated evidence changes project documents or Harness behavior without requiring a
+During accepted Evolution, when accumulated evidence changes project documents or Harness behavior without requiring a
 whole-project semantic rescan, create only:
 
 ```text
@@ -27,7 +27,7 @@ creation-delta.json             # mode: evolution-focused
 artifacts/                      # only sources named by creation-delta
 ```
 
-Focused E1 artifacts may create, replace, merge, or retire agent-maintained Markdown below
+Focused Evolution artifacts may create, replace, merge, or retire agent-maintained Markdown below
 `references/project_wiki/**`, other references, routes, rules, workflows, templates, checks, and
 helpers. Agent-maintained Wiki pages declare ECL frontmatter with ID, semantic layer, kind, status,
 knowledge owner, modules, evidence, and optional `managed_by: agent`. Retirement declares
@@ -47,7 +47,7 @@ creation-delta.json
 artifacts/                    # only sources named by creation-delta
 ```
 
-For initialization or broad E1 evidence, start with `python scripts/build_analysis_bundle.py --project-root <canonical-root> --output
+For initialization or broad Evolution evidence, start with `python scripts/build_analysis_bundle.py --project-root <canonical-root> --output
 <empty-bundle-dir>`. The extractor always emits `partial` or `bootstrap_only`; it cannot certify
 semantic completion, score the audit, or authorize artifacts. Agent judgment reviews implementation
 evidence and writes the four control files plus any artifact payloads declared by
@@ -114,10 +114,9 @@ views are protected.
 ## Candidate Acceptance Checks
 
 `evolve stage` validates either bundle shape directly; a separate `project audit` is optional
-diagnosis, not a staging prerequisite. In E1, both bundle shapes apply only explicit
+diagnosis, not a staging prerequisite. In Evolution, both bundle shapes apply only explicit
 `creation-delta.json` artifacts. Complete profile, architecture, and audit files remain evidence;
 they are not installed and do not invoke the renderer. The candidate must preserve the audit rubric
 and live Change/INDEX/Registry state, pass affected checks and required project validation, and bind
 independent review to its content digest. `keep` requires the review gate and applies the candidate;
-`rejected` requires a bound candidate but does not apply it; `noop` requires no candidate. There is
-no E2.
+`rejected` requires a bound candidate but does not apply it; `noop` requires no candidate.

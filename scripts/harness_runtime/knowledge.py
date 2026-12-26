@@ -892,7 +892,7 @@ def knowledge_check_internal(
         if path.suffix.lower() == ".md" and markdown_body_is_empty(path):
             findings.append({"type": "empty_knowledge_entry", "path": relative})
     repairs = {
-        "broken_knowledge_link": "Repair the project-Wiki link or remove the unsupported projection through migrate/E1.",
+        "broken_knowledge_link": "Repair the project-Wiki link or remove the unsupported projection through migrate/Evolution.",
         "knowledge_drift": "Rescan the affected source and replan against Registry/canonical facts before refreshing Wiki.",
         "orphan_knowledge_document": "Add valid frontmatter in the current Change or move the file outside project_wiki.",
         "knowledge_baseline_stale": "Run change reindex after reviewing the changed document and its evidence.",

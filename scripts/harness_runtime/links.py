@@ -103,6 +103,7 @@ def copy_runtime(destination: Path) -> list[str]:
     source_root = Path(__file__).resolve().parent.parent
     runtime_names = (
         "harness_cli.py",
+        "ecl_stop.py",
         "detect_adapters.py",
         "build_analysis_bundle.py",
         "render_greenfield.py",
@@ -561,5 +562,11 @@ def worktree_route_findings(context: dict[str, Any]) -> list[dict[str, Any]]:
                         "type": "missing_worktree_connector",
                         "worktree": str(worktree),
                         "path": str(connector),
+                    })
+                elif "ecl_stop.py" not in content:
+                    findings.append({
+                        "type": "legacy_worktree_connector",
+                        "path": str(connector),
+                        "repair": "Preserve customizations and refresh the connector for future worktrees.",
                     })
     return findings

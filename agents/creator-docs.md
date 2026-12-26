@@ -9,7 +9,7 @@ project Harness. Apply the complete ECL behavior through its current owners and 
   bridges, boundaries, unknowns, and evidence.
 - `audit.json` with semantic gaps, drift, duplication, and enforcement findings.
 - Shared `creation-delta.json` plus its artifact directory.
-- Current project Harness content when updating through a Structured Change or E1 Evolution.
+- Current project Harness content when updating through a Structured Change or Evolution.
 
 ## Output Boundary
 
@@ -43,7 +43,7 @@ Keep project Harness `SKILL.md` a concise stage router. It must identify:
 - stage workflow links;
 - an on-demand route to project Skill Git collaboration guidance;
 - stable ownership and current-fact precedence;
-- I2 for canonical Integration and E1-only Evolution.
+- I2 for canonical Integration and automatic Evolution.
 
 Do not place module catalogs, Change history, full rules, environment setup, or command explanations
 in the entry file.
@@ -132,9 +132,9 @@ Judgment, Deterministic Commands, Actions, Outputs, Exit, Stop And Escalate, and
   INDEX without requiring Git; an optional boundary can be recorded for later Integration.
 - Integrate applies selected exact commit ranges, permits Integrator corrections, runs aggregate
   validation/review, and waits for I2.
-- Evolve reviews five qualified Changes after E1, performs Promote/Retain/Merge/Retire/Archive-only,
+- Evolution automatically claims five qualified Changes, performs Promote/Retain/Merge/Retire/Archive-only,
   widens scope only with evidence, applies explicit delta artifacts only after independent score and
-  validation gates, and has no E2.
+  validation gates.
 
 ## Change Templates
 

@@ -34,7 +34,7 @@ Integration starts on an explicit user request and requires integration approval
 
 ## HR-09: Validate Periodic Harness Review
 
-Periodic Harness review requires E1 approval, one exclusive Evolution lease, a proposal, and an independent review bound to any staged candidate. Keep additionally requires score at least 80, no blocking issue, and required validation.
+Automatically claim one due five-Change batch. Review requires one exclusive Evolution lease, a proposal, and an independent review bound to any staged candidate. Keep additionally requires score at least 80, no blocking issue, and required validation.
 
 **On violation:** Record a staged candidate as rejected or a candidate-free review as noop; do not modify current Harness content.
 
@@ -64,9 +64,9 @@ Integration finalization and application of an accepted Evolution candidate must
 
 ## HR-21: Keep Knowledge Inspection Read Only
 
-Knowledge scan and check only report mechanical findings. Ordinary current, target, decision, and guide documents update directly in a Structured Change; change reindex or close maintains Catalog and changed-document source fingerprints. Migration upgrades Harness mechanics without rewriting knowledge, and E1 applies only explicit delta artifacts.
+Knowledge scan and check only report mechanical findings. Ordinary current, target, decision, and guide documents update directly in a Structured Change; change reindex or close maintains Catalog and changed-document source fingerprints. Migration upgrades Harness mechanics without rewriting knowledge, and Evolution applies only explicit delta artifacts.
 
-**On violation:** Stop the inspection and use direct Change synchronization, structural migration, or E1 according to the actual scope.
+**On violation:** Stop the inspection and use direct Change synchronization, structural migration, or Evolution according to the actual scope.
 
 ## HR-22: Use Source Precedence For Current Facts
 

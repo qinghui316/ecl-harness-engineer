@@ -62,6 +62,11 @@ def sync_integration_templates(root: Path) -> None:
     text = workflow.read_text(encoding="utf-8") if workflow.exists() else ""
     source = (template / WORKFLOW).read_text(encoding="utf-8")
     updated = merge_workflow(text, workflow_block(source)) if text else source
+    updated = updated.replace("start E1/migrate/Judge", "start Evolution/migrate/Judge")
+    retry = "If Evolution holds the writer, wait for it to finish and retry `integrate complete`."
+    if retry not in updated:
+        heading = "## Stop And Escalate\n"
+        updated = updated.replace(heading, heading + "\n" + retry + "\n", 1)
     if updated != text:
         atomic_write_text(workflow, updated)
 
@@ -110,3 +115,61 @@ def preview(root: Path, context: dict, manifest: dict) -> dict:
     evidence = [context["project_id"], manifest.get("skill_revision"), differences, risks, blockers]
     return {"runtime_diff": differences, "customizations": risks, "blockers": blockers,
             "diff_digest": digest(json.dumps(evidence, sort_keys=True).encode())}
+
+
+def sync_evolution(root: Path) -> None:
+    """Upgrade the distributed approval clauses in place, retaining local notes and rules."""
+    from .rendering import generate_rule_views
+
+    source = scaffold_root()
+    workflow = "references/workflows/evolve.md"
+    current = (source / workflow).read_text(encoding="utf-8")
+    steps = current[current.index("- On "):current.index("- Create ")]
+    entry = (source / "SKILL.md.tpl").read_text(encoding="utf-8")
+    trigger = entry[entry.index("When `change close"):entry.index("Start from those Changes")]
+    for rel in ("SKILL.md", workflow, "references/workflows/close.md", "references/rules/red_lines.yaml"):
+        path = root / rel
+        if not path.exists():
+            if rel == "SKILL.md":
+                raise HarnessError("Cannot upgrade a missing project Skill entry.")
+            atomic_write_text(path, (source / rel).read_text(encoding="utf-8"))
+            continue
+        old = text = path.read_text(encoding="utf-8")
+        if rel == workflow:
+            old_command = "- After E1 approval, run `evolve check --e1-confirmed --claim-owner <id>`."
+            text = text.replace(old_command, steps.rstrip())
+            if "--claim-owner" not in text:
+                text += "\n" + steps
+            text = text.replace("Stop on missing E1, write-lock collision,", "Stop on write-lock collision,")
+            if "Concurrent knowledge edits block keep." not in text:
+                drift = current[current.index("Concurrent knowledge edits"):current.index("On transaction failure,")]
+                text = text.replace("On transaction failure,", drift + "On transaction failure,", 1)
+        elif rel == "SKILL.md":
+            text = text.replace(" E1 is the user approval checkpoint that\nstarts a periodic Harness review.", "")
+            text = text.replace(" Both identifiers remain in commands and persisted state.", "")
+            text = text.replace("Every fifth eligible Change creates a fixed set of Change IDs for periodic Harness review (E1).\n", trigger)
+            if "evolution.due" not in text:
+                text += "\n" + trigger
+            text = text.replace("; there is no E2.", ".")
+            for fragment in ("broad E1 analysis", "E1 follows", "migration, or E1;", "E1 bundles apply"):
+                text = text.replace(fragment, fragment.replace("E1", "Evolution"))
+        elif rel.endswith("close.md"):
+            text = text.replace("- Run `evolve check` after terminal close.",
+                                next(line for line in (source / rel).read_text(encoding="utf-8").splitlines()
+                                     if "evolution.due" in line))
+        else:
+            for before, after in (
+                ("Periodic Harness review requires E1 approval, one exclusive Evolution lease,",
+                 "Automatically claim one due five-Change batch. Review requires one exclusive Evolution lease,"),
+                ("Apply Accepted Evolution Without E2", "Apply Accepted Evolution"),
+                ("After E1 approval, apply", "After claiming the batch, apply"),
+                ("Rejected and noop preserve the pre-E1 Harness content digest.",
+                 "Only keep requires an unchanged base. Rejected and noop preserve concurrent edits."),
+                ("preserve the pre-E1 Harness content digest", "preserve current Harness content"),
+                ("and E1 applies only", "and Evolution applies only"),
+                ("or E1 according to", "or Evolution according to"),
+            ):
+                text = text.replace(before, after)
+        if text != old:
+            atomic_write_text(path, text)
+    generate_rule_views(root)
