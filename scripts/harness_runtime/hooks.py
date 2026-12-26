@@ -150,7 +150,10 @@ def stop(root: Path, agent: str, event: dict) -> dict | None:
         store = content_transaction_store(root)
         if store.exists() and any(store.iterdir()):
             return None
-        result = claim_batch(root, owner, from_stop=True)
+        turn_id = event.get("turn_id") if agent == "codex" else None
+        result = claim_batch(root, owner, from_stop=True, turn_id=turn_id)
+        if result is None:
+            return None
         action = "Resume" if result["resumed"] else "Run"
         reason = (f"{action} one automatic ECL Evolution batch as owner {owner}. "
                   f"Follow .agents/skills/{root.name}/references/workflows/evolve.md for "

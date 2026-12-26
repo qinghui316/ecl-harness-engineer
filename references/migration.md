@@ -41,6 +41,20 @@ preflight and persist a local binding on first mutating use. Preserve terminal h
 missing registrations and interrupted landing/cleanup before an upgrade. Finish active external
 Integrations using a compatible Runtime before any downgrade.
 
+## Review legacy Evolution instructions
+
+Read `legacy_e1` in `project migrate --check` for the current file, one-based line number and
+original text of each E1 reference. After migration, use the new `legacy_e1` list for the
+remaining instructions. The scan covers Skill documentation, workflows, templates and rules.
+It skips project Wiki pages, archives, and runtime state.
+
+The Agent performing migration must read each remaining clause in context and reconcile its
+meaning with automatic Evolution. Preserve local requirements to report the five claimed
+Change IDs, distinguish the queued Changes, and limit I2 to authorizing the reviewed Integration.
+Replace any instruction to request a separate approval or wait before claiming a due batch.
+For generated rule views, edit `references/rules/red_lines.yaml` and regenerate the views.
+Run `project doctor` again and verify that `legacy_e1` is empty before reporting completion.
+
 ## Project Stop Hooks
 
 Migration updates the automatic claim instructions, pending flow, affected rules, and generated

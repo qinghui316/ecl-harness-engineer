@@ -285,11 +285,12 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
         if args.accept_runtime_diff:
             raise HarnessError("Cannot accept a migration diff without an existing project identity.")
         if args.check:
-            return {"status": "migration_checked", "would_initialize": True}
+            return {"status": "migration_checked", "would_initialize": True, "legacy_e1": []}
         init_result = project_init(args)
         return {
             "status": "migration_applied",
             "init": init_result,
+            "legacy_e1": runtime_upgrade.legacy_e1_clauses(Path(init_result["skill_root"])),
             "applied": {
                 "via": "project_init",
                 "knowledge": init_result.get("knowledge"),
@@ -340,6 +341,7 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
     report = migration_preview(context, root, existing_manifest, args)
     report["hooks"] = hooks.configure(context, worktree_roots(context), dry_run=True)
     if args.check:
+        report["legacy_e1"] = runtime_upgrade.legacy_e1_clauses(root)
         return report
     if report["blockers"]:
         raise HarnessError("Migration blocked: " + " ".join(report["blockers"]))
@@ -427,6 +429,8 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
         manifest["runtime_baseline"] = runtime_baseline
         manifest["updated_at"] = utc_now()
         atomic_write_json(manifest_path, manifest)
+        # Include local instructions outside the managed file set, such as README.md.
+        legacy_e1 = runtime_upgrade.legacy_e1_clauses(root)
         commit_content_transaction(transaction)
         transaction = None
     except Exception as exc:
@@ -451,7 +455,7 @@ def project_migrate(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "status": "migration_applied" if applied else "migration_checked",
         "init": init_result, "applied": applied,
-        "routes": routes,
+        "legacy_e1": legacy_e1, "routes": routes,
     }
 
 def rule_views_check(skill_root: Path) -> dict[str, Any]:
@@ -582,7 +586,8 @@ def project_doctor_internal(args: argparse.Namespace) -> dict[str, Any]:
     context = project_context(Path(args.project_root))
     root = require_skill(context, args)
     manifest = read_json(root / "state" / "manifest.json", {})
-    findings = []
+    legacy_e1 = runtime_upgrade.legacy_e1_clauses(root)
+    findings = [{"type": "legacy_e1_clause", **item} for item in legacy_e1]
     repaired_routes = None
     repaired_hooks = []
     initialized_paths: list[str] = []
@@ -747,6 +752,7 @@ def project_doctor_internal(args: argparse.Namespace) -> dict[str, Any]:
         "worktree_locations": locations,
         "repaired_routes": repaired_routes,
         "repaired_hooks": repaired_hooks,
+        "legacy_e1": legacy_e1,
         "local_state": {
             "initialized": state_ready,
             "created": initialized_paths,

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import tempfile
 from pathlib import Path
 
-from .core import HarnessError, atomic_write_text, read_json, safe_relative
+from .core import HarnessError, atomic_write_text, is_link_like, read_json, safe_relative
 from .links import (
     ROUTE_TEMPLATE_NAMES, copy_runtime, distribution_root, route_replacements, scaffold_root,
     sync_project_route_templates,
@@ -115,6 +116,26 @@ def preview(root: Path, context: dict, manifest: dict) -> dict:
     evidence = [context["project_id"], manifest.get("skill_revision"), differences, risks, blockers]
     return {"runtime_diff": differences, "customizations": risks, "blockers": blockers,
             "diff_digest": digest(json.dumps(evidence, sort_keys=True).encode())}
+
+
+def legacy_e1_clauses(root: Path) -> list[dict]:
+    """Report exact lines for semantic review. Never edit project prose by keyword."""
+    marker = re.compile(r"(?<![a-z0-9])e1(?![a-z0-9])", re.IGNORECASE | re.ASCII)
+    extensions = {".md", ".mdx", ".txt", ".rst", ".tpl", ".yaml", ".yml", ".json", ".toml"}
+    skip = {"project_wiki", "archive", "archives", "history", "state", "scripts", "tests", ".git"}
+    hits = []
+    for folder, dirs, files in os.walk(root):
+        directory = Path(folder)
+        dirs[:] = sorted(d for d in dirs if d.casefold() not in skip
+                         and not is_link_like(directory / d))
+        for name in sorted(files):
+            path = directory / name
+            if path.suffix.lower() not in extensions or is_link_like(path):
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+                if marker.search(line):
+                    hits.append({"path": path.relative_to(root).as_posix(), "line": number, "text": line})
+    return hits
 
 
 def sync_evolution(root: Path) -> None:

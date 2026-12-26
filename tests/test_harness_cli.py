@@ -1475,10 +1475,79 @@ class HarnessCliTests(unittest.TestCase):
         else:
             command = config["hooks"]["Stop"][-1]["hooks"][-1]["command"]
         self.assertTrue(command.endswith("--agent " + agent))
-        result = subprocess.run(command, shell=True, cwd=checkout, text=True, capture_output=True,
-                                input=event if isinstance(event, str) else json.dumps(event), timeout=15)
-        self.assertEqual((result.returncode, result.stderr), (0, ""))
-        return json.loads(result.stdout) if result.stdout else None
+        raw = event if isinstance(event, str) else json.dumps(event, ensure_ascii=False)
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
+        result = subprocess.run(command, shell=True, cwd=checkout, capture_output=True, env=env,
+                                input=raw.encode("utf-8"), timeout=15)
+        self.assertEqual((result.returncode, result.stderr), (0, b""))
+        return json.loads(result.stdout.decode("utf-8")) if result.stdout else None
+
+    def test_stop_utf8_worktree_turn_deduplication_and_errors(self):
+        project = self.create_git_project("自媒体工作台")
+        skill = Path(self.init_project(project, self.write_bundle(project, "unicode"))["skill_root"])
+        base = self.commit_routes(project)
+        lane = self.root / "自定义 worktrees" / "并行开发"
+        self.git(project, "worktree", "add", "-b", "worker", str(lane), base)
+        if os.name == "nt":
+            probe = ("$save=[Console]::OutputEncoding; try {"
+                     "[Console]::OutputEncoding=[Text.Encoding]::GetEncoding(936); "
+                     "& ./scripts/harness-skill-link.ps1 } finally { [Console]::OutputEncoding=$save }")
+            result = self.run_process(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                       "-Command", probe], cwd=lane)
+            self.assertEqual(Path(json.loads(result.stdout)["skill"]), skill)
+        else:
+            self.run_connector(lane)
+        event = {"session_id": "worker", "turn_id": "one", "cwd": str(lane)}
+        errors = skill / "state/evolution/stop-errors.jsonl"
+        self.assertIsNone(self.stop_event(lane, "codex", event))
+        for i in range(5):
+            self.complete_evidence_change(project, f"unicode-{i}")
+        self.assertEqual(self.stop_event(lane, "codex", event)["decision"], "block")
+        self.assertIsNone(self.stop_event(lane, "codex", event))
+        self.assertIn("Resume", self.stop_event(lane, "codex", {**event, "turn_id": "two"})["reason"])
+        self.assertIsNone(self.stop_event(project, "claude", {"session_id": "busy", "cwd": str(project)}))
+        self.assertFalse(errors.exists())
+        self.cli(project, "evolve", "release", "--owner", "worker")
+        self.assertEqual(self.stop_event(project, "claude", {"session_id": "zh", "cwd": str(project)})["decision"],
+                         "block")
+        self.assertIsNone(self.stop_event(lane, "claude", '{"private": "隐私",'))
+        entry = json.loads(errors.read_bytes())
+        self.assertEqual(entry["error"], "JSONDecodeError")
+        self.assertNotIn("private", errors.read_text(encoding="utf-8"))
+        errors.unlink()
+        errors.mkdir()
+        self.assertIsNone(self.stop_event(lane, "claude", "{"))
+
+    def test_migration_and_doctor_report_custom_e1_instructions(self):
+        project = self.root / "custom-evolution"
+        project.mkdir()
+        skill = Path(self.init_project(project)["skill_root"])
+        files = ["SKILL.md", "README.md", "references/workflows/close.md", "references/workflows/integrate.md",
+                 "references/rules/local.yaml", "agents/worker.md"]
+        ignored = ["state/changes/archive/old/summary.md", "references/archive/old.md",
+                   "references/project_wiki/ignored.txt"]
+        clause = "  汇报当前批次并请求E1确认。 Keep queued IDs separate."
+        for rel in files + ignored:
+            path = skill / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as out:
+                out.write("\nE10 is unrelated.\n" + clause + "\n")
+
+        def check(report):
+            self.assertCountEqual([item["path"] for item in report["legacy_e1"]], files)
+            for item in report["legacy_e1"]:
+                lines = (skill / item["path"]).read_text(encoding="utf-8").splitlines()
+                self.assertEqual((item["text"], lines[item["line"] - 1]), (clause, clause))
+
+        check(self.cli(project, "project", "migrate", "--check"))
+        check(self.cli(project, "project", "migrate"))
+        doctor = self.cli(project, "project", "doctor", expected=(1,))
+        check(doctor)
+        self.assertEqual(len([f for f in doctor["findings"] if f["type"] == "legacy_e1_clause"]), len(files))
+        for rel in files:
+            path = skill / rel
+            path.write_text(path.read_text(encoding="utf-8").replace("并请求E1确认", ""), encoding="utf-8")
+        self.assertEqual(self.cli(project, "project", "doctor")["legacy_e1"], [])
 
     def test_stop_registration_merge_isolation_and_missing_script(self):
         project = self.create_git_project("hooks-local")

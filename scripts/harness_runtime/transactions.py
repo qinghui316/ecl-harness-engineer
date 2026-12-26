@@ -99,6 +99,10 @@ def repository_sidecars(skill_root: Path) -> list[str]:
 def writer_lock_path(skill_root: Path) -> Path:
     return registry_root(skill_root) / "locks" / "shared-writer"
 
+class LockBusy(HarnessError):
+    """Expected contention. Non-interactive Stop callers may quietly yield."""
+
+
 def acquire_writer(skill_root: Path, kind: str, owner_id: str) -> Path:
     lock = writer_lock_path(skill_root)
     try:
@@ -107,7 +111,7 @@ def acquire_writer(skill_root: Path, kind: str, owner_id: str) -> Path:
         current = read_json(lock / "owner.json", {})
         if current.get("kind") == kind and current.get("owner_id") == owner_id:
             return lock
-        raise HarnessError(
+        raise LockBusy(
             f"Shared project Harness writer is already owned by {current.get('kind', 'unknown')}:"
             f"{current.get('owner_id', 'unknown')}."
             + (" Retry integrate complete after Evolution finishes."
@@ -141,7 +145,7 @@ def short_registry_lock(skill_root: Path, name: str, *, timeout_seconds: float =
         except FileExistsError:
             if time.monotonic() >= deadline:
                 owner = read_json(lock / "owner.json", {})
-                raise HarnessError(
+                raise LockBusy(
                     f"Timed out waiting for Registry lock {name}; current owner is "
                     f"{owner.get('token', 'unknown')}."
                 )
@@ -199,7 +203,7 @@ def content_publication_guard(skill_root: Path, *, timeout_seconds: float = 30.0
             candidate = lock_path.open("a+b")
         except FileNotFoundError:
             if time.monotonic() >= deadline:
-                raise HarnessError("Timed out waiting for the current project Harness update to finish.")
+                raise LockBusy("Timed out waiting for the current project Harness update to finish.")
             time.sleep(0.025)
             continue
         if candidate.tell() == 0:
@@ -210,7 +214,7 @@ def content_publication_guard(skill_root: Path, *, timeout_seconds: float = 30.0
             break
         candidate.close()
         if time.monotonic() >= deadline:
-            raise HarnessError("Timed out waiting for the project Harness filesystem operation lock.")
+            raise LockBusy("Timed out waiting for the project Harness filesystem operation lock.")
         time.sleep(0.025)
     held.add(key)
     _CONTENT_GUARD_LOCAL.held = held

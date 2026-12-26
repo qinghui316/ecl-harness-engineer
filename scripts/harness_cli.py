@@ -212,9 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = dispatch(args)
     except (HarnessError, OSError) as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2), file=sys.stderr)
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
         return 2
-    print(json.dumps({"ok": True, **result}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, **result}, indent=2))
     if args.domain == "project" and args.action == "doctor" and not result.get("healthy", False):
         return 1
     if args.domain == "knowledge" and not result.get("healthy", False):

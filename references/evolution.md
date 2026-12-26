@@ -15,7 +15,9 @@ The project Stop hook is a fallback. Codex and Claude Code receive `block`, Anti
 `continue`. The English continuation identifies the owner, the five Changes, and the workflow.
 Skip recursive continuations and Antigravity error or cancellation events. Missing scripts,
 idle projects, contention, and adapter errors produce no continuation. Successful Stop claims and
-resumes appear in `state/evolution/stop.jsonl`. Inspect `results.tsv` for actual terminal outcomes.
+resumes appear in `state/evolution/stop.jsonl`. Codex duplicate notifications with the same
+session and turn ID produce one continuation for the active lease. Check `stop-errors.jsonl` in
+the same directory for adapter exceptions and `results.tsv` for actual terminal outcomes.
 Other hosts and untrusted checkouts can follow the same Skill workflow without a hook.
 
 Order eligible Changes by `updated_at`, then `change_id`, and place the first five IDs in

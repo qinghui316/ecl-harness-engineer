@@ -7,11 +7,33 @@ $SkillName = "{{SKILL_NAME}}"
 $ProjectId = "{{PROJECT_ID}}"
 
 function Invoke-Git([string[]] $Arguments, [string] $WorkingDirectory) {
-    $result = & git -C $WorkingDirectory @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "git command failed: git -C $WorkingDirectory $($Arguments -join ' ')"
+    # Git emits UTF-8 paths even when Windows PowerShell expects the OEM code page.
+    # All arguments here are fixed Git flags. Pass the Unicode working directory separately.
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = "git"
+    $start.WorkingDirectory = $WorkingDirectory
+    $start.Arguments = $Arguments -join " "
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $process = [System.Diagnostics.Process]::Start($start)
+    try {
+        $result = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            throw "git command failed: git -C $WorkingDirectory $($start.Arguments)"
+        }
+        return $result.Trim()
+    } finally {
+        $process.Dispose()
     }
-    return ($result | Out-String).Trim()
+}
+
+function Write-ConnectorResult($Result) {
+    # Windows PowerShell 5.1 has no ConvertTo-Json -EscapeHandling EscapeNonAscii.
+    $json = ConvertTo-Json -InputObject $Result -Depth 5
+    [regex]::Replace($json, '[^\x00-\x7f]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
 }
 
 function Resolve-LinkTarget([string] $Path) {
@@ -156,8 +178,7 @@ if ($Detach) {
         $detail = if ($rollbackErrors.Count) { "; rollback failed for " + ($rollbackErrors -join ", ") } else { "" }
         throw "could not detach all shared Harness links: $($detachError.Exception.Message)$detail"
     }
-    [ordered]@{ ok = $true; action = "detached"; skill = $canonical; links = $result } |
-        ConvertTo-Json -Depth 5
+    Write-ConnectorResult ([ordered]@{ ok = $true; action = "detached"; skill = $canonical; links = $result })
     exit 0
 }
 
@@ -207,5 +228,4 @@ try {
     throw
 }
 
-[ordered]@{ ok = $true; action = "attached"; hooks = $hookReport; skill = $canonical; links = $result } |
-    ConvertTo-Json -Depth 5
+Write-ConnectorResult ([ordered]@{ ok = $true; action = "attached"; hooks = $hookReport; skill = $canonical; links = $result })

@@ -28,7 +28,7 @@ from .knowledge import SourceFingerprintSnapshot
 from .project import project_context, require_skill
 from .rendering import apply_creation_delta, load_focused_creation_bundle
 from .reviews import validate_evolution_judge
-from .transactions import CONTENT_TRANSACTION_PATHS, acquire_writer, apply_content_transaction, capture_file_snapshots, commit_content_transaction, guard_project_skill, managed_content_digest, recover_content_transactions, release_writer, restore_file_snapshots, rollback_content_transaction, short_registry_lock, writer_lock_path
+from .transactions import CONTENT_TRANSACTION_PATHS, LockBusy, acquire_writer, apply_content_transaction, capture_file_snapshots, commit_content_transaction, guard_project_skill, managed_content_digest, recover_content_transactions, release_writer, restore_file_snapshots, rollback_content_transaction, short_registry_lock, writer_lock_path
 
 @guard_project_skill
 def evolve_status(args: argparse.Namespace) -> dict[str, Any]:
@@ -292,7 +292,8 @@ def release_lease(root: Path, owner_id: str) -> None:
     release_writer(root, "evolution", owner_id)
 
 
-def claim_batch(root: Path, owner_id: str, *, from_stop: bool = False) -> dict[str, Any]:
+def claim_batch(root: Path, owner_id: str, *, from_stop: bool = False,
+                turn_id: str | None = None) -> dict[str, Any] | None:
     """The CLI and Stop use the same serialized lease transition."""
     with short_registry_lock(root, "evolution-state", timeout_seconds=0 if from_stop else 10):
         path = owner_file(root)
@@ -300,9 +301,11 @@ def claim_batch(root: Path, owner_id: str, *, from_stop: bool = False) -> dict[s
         if owner and owner["owner"] != owner_id:
             last = owner.get("progress_at") or owner["claimed_at"]
             if datetime.now(timezone.utc) - datetime.fromisoformat(last.replace("Z", "+00:00")) < LEASE_TIMEOUT:
-                raise HarnessError("Another process already holds the exclusive Evolution lease.")
+                raise LockBusy("Another process already holds the exclusive Evolution lease.")
         result = evolve_check_locked(root)
         if not result["pending"]:
+            if from_stop:
+                return None
             raise HarnessError("Evolution is not pending.")
         if owner and owner["owner"] != owner_id:
             release_lease(root, owner["owner"])
@@ -311,6 +314,11 @@ def claim_batch(root: Path, owner_id: str, *, from_stop: bool = False) -> dict[s
             require_evolution_owner(root, owner_id)
             if owner["pending_change_ids"] != result["eligible_unevaluated"]:
                 raise HarnessError("Recover the completed batch before claiming another.")
+            # Codex can load the same Stop entry from the main and linked checkouts.
+            if turn_id and owner.get("stop_turn_id") == turn_id:
+                return None
+            if turn_id:
+                atomic_write_json(path, {**owner, "stop_turn_id": turn_id})
             # A Stop notification alone is not progress.
             if not from_stop:
                 atomic_write_json(path, {**owner, "progress_at": utc_now()})
@@ -323,6 +331,7 @@ def claim_batch(root: Path, owner_id: str, *, from_stop: bool = False) -> dict[s
                     atomic_write_json(path, {
                         "owner": owner_id, "claimed_at": utc_now(), "base_fingerprint": fingerprint,
                         "pending_change_ids": result["eligible_unevaluated"],
+                        **({"stop_turn_id": turn_id} if turn_id else {}),
                     })
                 except Exception:
                     path.parent.rmdir()
